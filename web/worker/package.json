@@ -1,0 +1,10 @@
+{
+  "name": "lichen-pqc-license-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/worker.test.mjs",
+    "typecheck": "tsc --noEmit"
+  }
+}

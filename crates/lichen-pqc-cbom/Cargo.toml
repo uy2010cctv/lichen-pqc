@@ -1,0 +1,19 @@
+[package]
+name = "lichen-pqc-cbom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Offline CycloneDX 1.7 CBOM, SARIF 2.1.0 exporter, and local filesystem cryptographic asset scanner for LichenPQC."
+
+[features]
+default = ["fs"]
+fs = ["dep:walkdir"]
+
+[dependencies]
+hex.workspace = true
+lichen-pqc-core = { path = "../lichen-pqc-core" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+walkdir = { version = "2.5", optional = true }

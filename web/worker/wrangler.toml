@@ -1,0 +1,17 @@
+name = "lichen-pqc-license-worker"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+PUBLIC_SITE_URL = "https://lichenagent.com/pqc/"
+PRO_PRODUCT_IDS = "prod_lichen_pqc_pro,pri_lichen_pqc_pro"
+TEAM_PRODUCT_IDS = "prod_lichen_pqc_team,pri_lichen_pqc_team"
+MAX_WEBHOOK_AGE_SECONDS = "300"
+
+# Configure sensitive secrets with `wrangler secret put`:
+# - ED25519_PRIVATE_KEY_HEX (32-byte raw Ed25519 private seed hex from .secrets/ed25519_private.hex)
+# - CREEM_WEBHOOK_SECRET
+# - PADDLE_WEBHOOK_SECRET
+# - STRIPE_WEBHOOK_SECRET
+# - RESEND_API_KEY (optional, sends license receipt email)
+# - RESEND_FROM_EMAIL (e.g. "LichenAgent Billing <billing@lichenagent.com>")

@@ -1,0 +1,18 @@
+[package]
+name = "lichen-pqc-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Single-binary offline CLI for LichenPQC (Chrome 2027-03-15 P-256 CA chain audit, SSH/PGP 256-bit key migration, CycloneDX 1.7 CBOM, SARIF 2.1.0, CI gates)."
+
+[[bin]]
+name = "lichen-pqc"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+hex.workspace = true
+lichen-pqc-cbom = { path = "../lichen-pqc-cbom" }
+lichen-pqc-core = { path = "../lichen-pqc-core" }
+serde_json.workspace = true

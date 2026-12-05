@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LichenPQC",
+  "version": "1.0.0",
+  "identifier": "com.lichenagent.lichenpqc",
+  "build": {
+    "frontendDist": "../../../packages/ui-core"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "title": "LichenPQC — Offline P-256 & CBOM Auditor",
+        "width": 1120,
+        "height": 780,
+        "minWidth": 820,
+        "minHeight": 600,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns"
+    ],
+    "category": "DeveloperTool",
+    "shortDescription": "Offline P-256 / 256-Bit ECC & CycloneDX 1.7 CBOM Auditor",
+    "longDescription": "Strictly offline Rust cryptographic audit utility for Chrome March 15 2027 P-256 CA distrust, SSH/PGP 256-bit key migration, and CycloneDX 1.7 / SARIF 2.1.0 CBOM generation.",
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

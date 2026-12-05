@@ -1,0 +1,703 @@
+use crate::key_guard::{guard_and_zeroize, guard_bytes_and_zeroize, KeyGuardBlock};
+use crate::types::{
+    AssetCategory, AuditBundle, AuditFinding, MigrationScript, RiskTier, CHROME_2027_CUTOFF_DATE,
+};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use x509_parser::prelude::*;
+
+#[derive(Debug, Error)]
+pub enum CertAuditError {
+    #[error("{0}")]
+    KeyGuard(#[from] KeyGuardBlock),
+    #[error("No valid X.509 certificate or openssl s_client transcript found: {0}")]
+    ParseFailed(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CertRole {
+    Leaf,
+    IntermediateCa,
+    RootCa,
+}
+
+impl CertRole {
+    pub fn label(&self) -> &'static str {
+        match self {
+            CertRole::Leaf => "Leaf Server Certificate",
+            CertRole::IntermediateCa => "Intermediate CA",
+            CertRole::RootCa => "Root CA",
+        }
+    }
+
+    pub fn is_ca(&self) -> bool {
+        matches!(self, CertRole::IntermediateCa | CertRole::RootCa)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedCertInfo {
+    pub index: usize,
+    pub role: CertRole,
+    pub subject: String,
+    pub issuer: String,
+    pub algorithm: String,
+    pub key_bits: Option<u32>,
+    pub key_oid: String,
+    pub signature_algorithm: String,
+    pub not_before: String,
+    pub not_after: String,
+    pub chrome_2027_distrusted: bool,
+    pub is_256bit_ecc: bool,
+}
+
+/// Extract exact RSA modulus bit length from an X.509 SubjectPublicKeyInfo BIT STRING.
+fn parse_rsa_modulus_bits(spki_bitstring: &[u8]) -> Option<u32> {
+    // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
+    let (_, seq) = x509_parser::der_parser::ber::parse_ber_sequence(spki_bitstring).ok()?;
+    let items = seq.as_sequence().ok()?;
+    let modulus = items.first()?.as_slice().ok()?;
+    let stripped = modulus.iter().skip_while(|&&b| b == 0).copied().collect::<Vec<u8>>();
+    if stripped.is_empty() {
+        return None;
+    }
+    let leading_zeros = stripped[0].leading_zeros();
+    Some((stripped.len() as u32) * 8 - leading_zeros)
+}
+
+fn classify_spki(spki: &SubjectPublicKeyInfo<'_>) -> (String, Option<u32>, String) {
+    let alg_oid = spki.algorithm.algorithm.to_id_string();
+    match alg_oid.as_str() {
+        // rsaEncryption
+        "1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.10" => {
+            let bits = parse_rsa_modulus_bits(spki.subject_public_key.as_ref());
+            let name = match bits {
+                Some(b) => format!("RSA-{}", b),
+                None => "RSA".to_string(),
+            };
+            (name, bits, alg_oid)
+        }
+        // id-ecPublicKey
+        "1.2.840.10045.2.1" => {
+            let curve_oid = spki
+                .algorithm
+                .parameters
+                .as_ref()
+                .and_then(|p| p.as_oid().ok())
+                .map(|o| o.to_id_string())
+                .unwrap_or_else(|| "unknown-curve".to_string());
+            match curve_oid.as_str() {
+                "1.2.840.10045.3.1.7" => ("ECDSA P-256 (secp256r1)".to_string(), Some(256), curve_oid),
+                "1.3.132.0.10" => ("ECDSA secp256k1".to_string(), Some(256), curve_oid),
+                "1.3.132.0.34" => ("ECDSA P-384 (secp384r1)".to_string(), Some(384), curve_oid),
+                "1.3.132.0.35" => ("ECDSA P-521 (secp521r1)".to_string(), Some(521), curve_oid),
+                "1.3.36.3.3.2.8.1.1.7" => ("ECDSA brainpoolP256r1".to_string(), Some(256), curve_oid),
+                _ => (format!("ECDSA (OID {})", curve_oid), None, curve_oid),
+            }
+        }
+        // Ed25519 / X25519 / Ed448 / X448
+        "1.3.101.112" => ("Ed25519".to_string(), Some(256), alg_oid),
+        "1.3.101.110" => ("X25519".to_string(), Some(256), alg_oid),
+        "1.3.101.113" => ("Ed448".to_string(), Some(448), alg_oid),
+        "1.3.101.111" => ("X448".to_string(), Some(448), alg_oid),
+        // DSA
+        "1.2.840.10040.4.1" => ("DSA".to_string(), None, alg_oid),
+        // NIST FIPS 204 ML-DSA (Dilithium)
+        "2.16.840.1.101.3.4.3.17" => ("ML-DSA-44 (FIPS 204)".to_string(), Some(128), alg_oid),
+        "2.16.840.1.101.3.4.3.18" => ("ML-DSA-65 (FIPS 204)".to_string(), Some(192), alg_oid),
+        "2.16.840.1.101.3.4.3.19" => ("ML-DSA-87 (FIPS 204)".to_string(), Some(256), alg_oid),
+        // NIST FIPS 205 SLH-DSA (SPHINCS+)
+        s if s.starts_with("2.16.840.1.101.3.4.3.2") || s.starts_with("2.16.840.1.101.3.4.3.3") => {
+            ("SLH-DSA (FIPS 205)".to_string(), None, alg_oid)
+        }
+        // NIST FIPS 203 ML-KEM
+        "2.16.840.1.101.3.4.4.1" => ("ML-KEM-512 (FIPS 203)".to_string(), Some(128), alg_oid),
+        "2.16.840.1.101.3.4.4.2" => ("ML-KEM-768 (FIPS 203)".to_string(), Some(192), alg_oid),
+        "2.16.840.1.101.3.4.4.3" => ("ML-KEM-1024 (FIPS 203)".to_string(), Some(256), alg_oid),
+        _ => (format!("Unknown Public Key (OID {})", alg_oid), None, alg_oid),
+    }
+}
+
+fn classify_sig_alg(sig_oid: &str) -> (&'static str, bool) {
+    match sig_oid {
+        "1.2.840.113549.1.1.4" => ("md5WithRSAEncryption", true),
+        "1.2.840.113549.1.1.5" => ("sha1WithRSAEncryption", true),
+        "1.2.840.10045.4.1" => ("ecdsa-with-SHA1", true),
+        "1.2.840.113549.1.1.11" => ("sha256WithRSAEncryption", false),
+        "1.2.840.113549.1.1.12" => ("sha384WithRSAEncryption", false),
+        "1.2.840.113549.1.1.13" => ("sha512WithRSAEncryption", false),
+        "1.2.840.10045.4.3.2" => ("ecdsa-with-SHA256", false),
+        "1.2.840.10045.4.3.3" => ("ecdsa-with-SHA384", false),
+        "1.2.840.10045.4.3.4" => ("ecdsa-with-SHA512", false),
+        "1.3.101.112" => ("Ed25519", false),
+        "2.16.840.1.101.3.4.3.17" => ("ML-DSA-44", false),
+        "2.16.840.1.101.3.4.3.18" => ("ML-DSA-65", false),
+        "2.16.840.1.101.3.4.3.19" => ("ML-DSA-87", false),
+        _ => ("other", false),
+    }
+}
+
+fn chrome_ca_remediation_commands() -> Vec<String> {
+    vec![
+        "# Certbot: switch renewal key to ECDSA P-384 (Let's Encrypt chains to P-384 ECDSA CA)".to_string(),
+        "certbot certonly --key-type ecdsa --elliptic-curve secp384r1 -d yourdomain.com".to_string(),
+        "# Or acme.sh with ECDSA P-384".to_string(),
+        "acme.sh --issue -d yourdomain.com --keylength ec-384 --server letsencrypt".to_string(),
+        "# Or RSA-3072 transition buffer".to_string(),
+        "certbot certonly --key-type rsa --rsa-key-size 3072 -d yourdomain.com".to_string(),
+        "# Verify full chain offline after reissue".to_string(),
+        "openssl s_client -showcerts -connect yourdomain.com:443 -groups X25519MLKEM768 </dev/null".to_string(),
+    ]
+}
+
+fn evaluate_single_der(
+    der: &[u8],
+    index: usize,
+    source_name: &str,
+) -> Result<(ParsedCertInfo, Vec<AuditFinding>), String> {
+    let (_, cert) = X509Certificate::from_der(der)
+        .map_err(|e| format!("X.509 DER parse error at cert #{}: {}", index, e))?;
+
+    let subject = cert.subject().to_string();
+    let issuer = cert.issuer().to_string();
+    let is_ca = cert
+        .basic_constraints()
+        .ok()
+        .flatten()
+        .map(|bc| bc.value.ca)
+        .unwrap_or(false);
+
+    let role = if is_ca {
+        if subject == issuer {
+            CertRole::RootCa
+        } else {
+            CertRole::IntermediateCa
+        }
+    } else {
+        CertRole::Leaf
+    };
+
+    let (alg_name, key_bits, key_oid) = classify_spki(cert.public_key());
+    let sig_oid = cert.signature_algorithm.algorithm.to_id_string();
+    let (sig_name, sig_weak) = classify_sig_alg(&sig_oid);
+
+    let not_before = cert.validity().not_before.to_rfc2822().unwrap_or_else(|_| "unknown".to_string());
+    let not_after = cert.validity().not_after.to_rfc2822().unwrap_or_else(|_| "unknown".to_string());
+
+    let is_p256 = key_oid == "1.2.840.10045.3.1.7";
+    let is_other_256_ecc = matches!(
+        key_oid.as_str(),
+        "1.3.132.0.10" | "1.3.101.112" | "1.3.101.110" | "1.3.36.3.3.2.8.1.1.7"
+    );
+    let is_256bit_ecc = is_p256 || is_other_256_ecc;
+    let chrome_2027_distrusted = role.is_ca() && is_p256;
+
+    let mut findings = Vec::new();
+    let target = format!("{} [{}]", if subject.is_empty() { source_name } else { &subject }, role.label());
+
+    if chrome_2027_distrusted {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-CHROME-2027".to_string(),
+            severity: RiskTier::Chrome2027Distrust,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("Chrome {} P-256 CA Distrust Blocker ({})", CHROME_2027_CUTOFF_DATE, role.label()),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: format!(
+                "{} uses ECDSA P-256 (secp256r1). Google Chrome announced it will stop trusting certificate chains containing ECDSA P-256 Root or Intermediate CA keys on {}, showing a full-page interstitial warning to visitors.",
+                role.label(),
+                CHROME_2027_CUTOFF_DATE
+            ),
+            remediation: "Reissue your server certificate from a CA chain using ECDSA P-384 (such as Let's Encrypt ECDSA roots/intermediates) or RSA-3072/4096 before March 15, 2027, and plan for Let's Encrypt ML-DSA Merkle Tree Certificates (targeting Feb 2027).".to_string(),
+            remediation_commands: chrome_ca_remediation_commands(),
+            chrome_2027_affected: true,
+            ecc_256_affected: true,
+        });
+    } else if is_256bit_ecc {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-ECC-256".to_string(),
+            severity: RiskTier::Critical256Ecc,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("256-Bit Elliptic Curve Certificate Key ({})", role.label()),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: if role == CertRole::Leaf && is_p256 {
+                "Server leaf certificate uses ECDSA P-256. While Chrome's March 15, 2027 hard cutoff specifically targets P-256 CA keys, Google Chrome, Mozilla, Let's Encrypt, and the Dec 2026 NSA advisory strongly recommend rotating server leaf keys away from 256-bit curves to P-384 or RSA-3072+.".to_string()
+            } else {
+                format!("Certificate uses 256-bit elliptic curve {}. Under the Dec 2026 NSA/CISA advisory and Mozilla classical cryptanalysis guidance, non-CNSA 256-bit curves are Priority 1 for rotation.", alg_name)
+            },
+            remediation: "Rotate this key to ECDSA P-384 (secp384r1) or RSA-3072+ as CNSA 1.0 interim transition buffer, and enable hybrid TLS key agreement (X25519MLKEM768).".to_string(),
+            remediation_commands: chrome_ca_remediation_commands(),
+            chrome_2027_affected: false,
+            ecc_256_affected: true,
+        });
+    } else if alg_name.starts_with("ML-DSA") || alg_name.starts_with("SLH-DSA") || alg_name.starts_with("ML-KEM") {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-PQC-CERT".to_string(),
+            severity: RiskTier::PqcReady,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("Post-Quantum Certificate Algorithm Verified ({})", role.label()),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: format!("Certificate public key uses NIST-standardized post-quantum algorithm {}.", alg_name),
+            remediation: "No immediate replacement required; verify client/browser trust-store compatibility.".to_string(),
+            remediation_commands: vec![],
+            chrome_2027_affected: false,
+            ecc_256_affected: false,
+        });
+    } else if alg_name == "DSA" || (alg_name.starts_with("RSA") && key_bits.unwrap_or(0) < 2048) {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-WEAK-CLASSICAL".to_string(),
+            severity: RiskTier::Critical256Ecc,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("Classically Weak Public Key ({})", alg_name),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: format!("{} is classically insecure and fails modern TLS requirements immediately.", alg_name),
+            remediation: "Replace immediately with ECDSA P-384 or RSA-3072/4096.".to_string(),
+            remediation_commands: chrome_ca_remediation_commands(),
+            chrome_2027_affected: false,
+            ecc_256_affected: false,
+        });
+    } else if alg_name.starts_with("RSA") && key_bits.unwrap_or(0) < 3072 {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-RSA-2048".to_string(),
+            severity: RiskTier::HighClassical,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("RSA-2048 Below CNSA 1.0 Transition Floor ({})", role.label()),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: "RSA-2048 falls below the CNSA 1.0 3072-bit interim floor highlighted in the Dec 2026 NSA advisory and Let's Encrypt's Dec 3 recommendation.".to_string(),
+            remediation: "Upgrade ACME / CA key profile to ECDSA P-384 or RSA-3072+.".to_string(),
+            remediation_commands: chrome_ca_remediation_commands(),
+            chrome_2027_affected: false,
+            ecc_256_affected: false,
+        });
+    } else {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-CNSA10-BUFFER".to_string(),
+            severity: RiskTier::TransitionCnsa10,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("CNSA 1.0 Interim Buffer Key ({})", role.label()),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: format!(
+                "{} satisfies the CNSA 1.0 transition buffer (P-384/P-521 or RSA-3072/4096) and is NOT subject to Chrome's 2027-03-15 P-256 CA distrust.",
+                alg_name
+            ),
+            remediation: "Retain as safe interim buffer while tracking Let's Encrypt ML-DSA MTC rollout (Feb 2027) and NIST's upcoming accelerated deprecation timeline.".to_string(),
+            remediation_commands: vec![],
+            chrome_2027_affected: false,
+            ecc_256_affected: false,
+        });
+    }
+
+    if sig_weak {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-WEAK-SIG".to_string(),
+            severity: RiskTier::Critical256Ecc,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("Broken Certificate Signature Hash ({})", sig_name),
+            target: target.clone(),
+            algorithm: sig_name.to_string(),
+            key_bits: None,
+            oid: Some(sig_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: format!("Certificate is signed with deprecated hash algorithm {}.", sig_name),
+            remediation: "Reissue certificate signed with SHA-384/SHA-512 (or ML-DSA).".to_string(),
+            remediation_commands: vec![],
+            chrome_2027_affected: false,
+            ecc_256_affected: false,
+        });
+    }
+
+    let info = ParsedCertInfo {
+        index,
+        role,
+        subject,
+        issuer,
+        algorithm: alg_name,
+        key_bits,
+        key_oid,
+        signature_algorithm: format!("{} ({})", sig_name, sig_oid),
+        not_before,
+        not_after,
+        chrome_2027_distrusted,
+        is_256bit_ecc,
+    };
+
+    Ok((info, findings))
+}
+
+/// Parses raw PEM text, DER bytes, or an `openssl s_client -showcerts` transcript offline.
+pub fn audit_cert_or_transcript_text(
+    raw_input: &str,
+    source_name: &str,
+    now_unix: i64,
+) -> Result<AuditBundle, CertAuditError> {
+    let mut owned = raw_input.to_string();
+    guard_and_zeroize(&mut owned)?;
+
+    let mut findings = Vec::new();
+    let mut warnings = Vec::new();
+    let mut scripts = Vec::new();
+    let mut parsed_certs = Vec::new();
+
+    // 1. Parse any TLS handshake metadata if this looks like `openssl s_client` output
+    parse_openssl_handshake_lines(&owned, source_name, &mut findings);
+
+    // 2. Extract and parse all PEM certificate blocks
+    let pem_blocks = ::pem::parse_many(&owned).unwrap_or_default();
+    let mut cert_idx = 0usize;
+    for block in pem_blocks {
+        if block.tag().eq_ignore_ascii_case("CERTIFICATE")
+            || block.tag().eq_ignore_ascii_case("TRUSTED CERTIFICATE")
+            || block.tag().eq_ignore_ascii_case("X509 CERTIFICATE")
+        {
+            match evaluate_single_der(block.contents(), cert_idx, source_name) {
+                Ok((info, mut cert_findings)) => {
+                    parsed_certs.push(info);
+                    findings.append(&mut cert_findings);
+                    cert_idx += 1;
+                }
+                Err(e) => warnings.push(e),
+            }
+        }
+    }
+
+    if findings.is_empty() {
+        return Err(CertAuditError::ParseFailed(
+            "Input contained neither valid PEM certificates nor recognizable `openssl s_client` handshake metadata.".to_string(),
+        ));
+    }
+
+    // 3. Chain completeness check (crucial for Chrome 2027-03-15 CA accuracy)
+    if !parsed_certs.is_empty() {
+        let has_ca = parsed_certs.iter().any(|c| c.role.is_ca());
+        if !has_ca {
+            warnings.push(
+                "Only leaf certificate(s) were present in the input (no Intermediate/Root CA found). Chrome's March 15, 2027 cutoff targets P-256 CA keys — re-run with `openssl s_client -showcerts -connect yourdomain.com:443 -groups X25519MLKEM768 </dev/null` or upload fullchain.pem to verify your CA chain.".to_string(),
+            );
+        }
+        if parsed_certs.iter().any(|c| c.chrome_2027_distrusted || c.is_256bit_ecc) {
+            scripts.push(MigrationScript {
+                title: "Zero-Downtime TLS Certificate Migration (P-384 / RSA-3072 + Hybrid ML-KEM)".to_string(),
+                scope: "TLS / ACME / Web Server".to_string(),
+                compatibility_warning: "P-384 leaf certificates and Let's Encrypt P-384 ECDSA chains are supported by all modern browsers and TLS 1.2/1.3 stacks. Verify legacy IoT clients before disabling RSA fallback.".to_string(),
+                commands: chrome_ca_remediation_commands(),
+            });
+        }
+    }
+
+    Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
+}
+
+/// Parses binary DER or PEM bytes (e.g. uploaded `.der` / `.cer` / `.crt` / `.pem` file).
+pub fn audit_cert_bytes(
+    raw_bytes: &[u8],
+    source_name: &str,
+    now_unix: i64,
+) -> Result<AuditBundle, CertAuditError> {
+    let mut owned = raw_bytes.to_vec();
+    guard_bytes_and_zeroize(&mut owned)?;
+
+    if let Ok(text) = std::str::from_utf8(&owned) {
+        if text.contains("-----BEGIN ") || text.contains("Protocol") || text.contains("Temp Key") {
+            return audit_cert_or_transcript_text(text, source_name, now_unix);
+        }
+    }
+
+    let (info, findings) = evaluate_single_der(&owned, 0, source_name)
+        .map_err(CertAuditError::ParseFailed)?;
+    let mut warnings = Vec::new();
+    let mut scripts = Vec::new();
+    if !info.role.is_ca() {
+        warnings.push(
+            "Single DER leaf certificate analyzed. Provide the full PEM chain or `openssl s_client -showcerts` output to confirm whether Intermediate/Root CAs use P-256.".to_string(),
+        );
+    }
+    if info.chrome_2027_distrusted || info.is_256bit_ecc {
+        scripts.push(MigrationScript {
+            title: "Switch Certificate to ECDSA P-384 / RSA-3072".to_string(),
+            scope: "TLS / ACME".to_string(),
+            compatibility_warning: "Confirm CA intermediate uses P-384 or RSA-3072/4096 before March 15, 2027.".to_string(),
+            commands: chrome_ca_remediation_commands(),
+        });
+    }
+    Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
+}
+
+fn parse_openssl_handshake_lines(
+    text: &str,
+    source_name: &str,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let mut protocol: Option<String> = None;
+    let mut temp_key: Option<String> = None;
+    let mut peer_sig: Option<String> = None;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("protocol") && trimmed.contains(':') {
+            if let Some((_, rhs)) = trimmed.split_once(':') {
+                let val = rhs.trim();
+                if !val.is_empty() {
+                    protocol = Some(val.to_string());
+                }
+            }
+        } else if (lower.starts_with("server temp key:") || lower.starts_with("peer temp key:"))
+            && trimmed.contains(':')
+        {
+            if let Some((_, rhs)) = trimmed.split_once(':') {
+                temp_key = Some(rhs.trim().to_string());
+            }
+        } else if lower.starts_with("peer signature type:") && trimmed.contains(':') {
+            if let Some((_, rhs)) = trimmed.split_once(':') {
+                peer_sig = Some(rhs.trim().to_string());
+            }
+        } else if lower.starts_with("negotiated tls1.3 group:") && trimmed.contains(':') {
+            if let Some((_, rhs)) = trimmed.split_once(':') {
+                temp_key = Some(rhs.trim().to_string());
+            }
+        }
+    }
+
+    if let Some(proto) = protocol {
+        let upper = proto.to_ascii_uppercase();
+        if upper.contains("TLSV1.2") || upper.contains("TLSV1.1") || upper.contains("TLSV1.0") || upper == "TLSV1" {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-TLS-VERSION".to_string(),
+                severity: RiskTier::HighClassical,
+                category: AssetCategory::TlsHandshake,
+                title: format!("Legacy TLS Protocol Negotiated ({})", proto),
+                target: format!("{} (TLS Handshake)", source_name),
+                algorithm: proto.clone(),
+                key_bits: None,
+                oid: None,
+                location: source_name.to_string(),
+                line: None,
+                detail: format!(
+                    "Endpoint negotiated {}. Post-quantum hybrid key exchange (X25519MLKEM768) requires TLS 1.3.",
+                    proto
+                ),
+                remediation: "Enable TLS 1.3 and prefer hybrid key agreement (X25519MLKEM768) with P-384 fallback.".to_string(),
+                remediation_commands: vec![
+                    "ssl_protocols TLSv1.3 TLSv1.2;".to_string(),
+                    "ssl_ecdh_curve X25519MLKEM768:secp384r1;".to_string(),
+                ],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+    }
+
+    if let Some(group) = temp_key {
+        let upper = group.to_ascii_uppercase();
+        if upper.contains("MLKEM") || upper.contains("KYBER") {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-TLS-HYBRID-KEX".to_string(),
+                severity: RiskTier::PqcReady,
+                category: AssetCategory::TlsHandshake,
+                title: format!("Post-Quantum Hybrid TLS Key Exchange Active ({})", group),
+                target: format!("{} (TLS Handshake)", source_name),
+                algorithm: group,
+                key_bits: Some(768),
+                oid: None,
+                location: source_name.to_string(),
+                line: None,
+                detail: "Server negotiated a NIST FIPS 203 hybrid ML-KEM key exchange group, protecting session traffic against Harvest-Now-Decrypt-Later.".to_string(),
+                remediation: "Keep hybrid ML-KEM enabled and ensure certificate chain is also free of P-256 CA keys before March 15, 2027.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        } else if upper.contains("X25519") || upper.contains("P-256") || upper.contains("PRIME256V1") || upper.contains("SECP256R1") {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-TLS-KEX-256".to_string(),
+                severity: RiskTier::Critical256Ecc,
+                category: AssetCategory::TlsHandshake,
+                title: format!("TLS Handshake Uses Classical 256-Bit Curve Without ML-KEM ({})", group),
+                target: format!("{} (TLS Handshake)", source_name),
+                algorithm: group,
+                key_bits: Some(256),
+                oid: None,
+                location: source_name.to_string(),
+                line: None,
+                detail: "Server negotiated a classical 256-bit ECDHE group without post-quantum hybrid ML-KEM. Traffic is exposed to Harvest-Now-Decrypt-Later and 256-bit curve cryptanalysis risk.".to_string(),
+                remediation: "Upgrade TLS stack to OpenSSL 3.5+ / BoringSSL / Go 1.24+ and enable X25519MLKEM768 with secp384r1 fallback.".to_string(),
+                remediation_commands: vec![
+                    "ssl_ecdh_curve X25519MLKEM768:SecP384r1MLKEM1024:secp384r1;".to_string(),
+                ],
+                chrome_2027_affected: false,
+                ecc_256_affected: true,
+            });
+        } else if upper.contains("P-384") || upper.contains("SECP384R1") || upper.contains("P-521") {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-TLS-KEX-CNSA10".to_string(),
+                severity: RiskTier::TransitionCnsa10,
+                category: AssetCategory::TlsHandshake,
+                title: format!("TLS Key Exchange Uses CNSA 1.0 Buffer Curve ({})", group),
+                target: format!("{} (TLS Handshake)", source_name),
+                algorithm: group,
+                key_bits: Some(384),
+                oid: None,
+                location: source_name.to_string(),
+                line: None,
+                detail: "Server uses a 384/521-bit classical curve (Mozilla/NSA interim buffer) without ML-KEM hybrid.".to_string(),
+                remediation: "Enable X25519MLKEM768 in front of secp384r1 to gain hybrid post-quantum confidentiality.".to_string(),
+                remediation_commands: vec![
+                    "ssl_ecdh_curve X25519MLKEM768:secp384r1;".to_string(),
+                ],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+    }
+
+    if let Some(sig) = peer_sig {
+        let lower = sig.to_ascii_lowercase();
+        if lower.contains("sha1") || lower.contains("md5") {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-WEAK-SIG".to_string(),
+                severity: RiskTier::Critical256Ecc,
+                category: AssetCategory::TlsHandshake,
+                title: format!("Weak Peer Handshake Signature ({})", sig),
+                target: format!("{} (TLS Handshake)", source_name),
+                algorithm: sig,
+                key_bits: None,
+                oid: None,
+                location: source_name.to_string(),
+                line: None,
+                detail: "Peer handshake used a deprecated hash algorithm.".to_string(),
+                remediation: "Restrict TLS signature algorithms to SHA-384/SHA-512 or ML-DSA.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384};
+
+    fn make_chain(ca_alg: &'static rcgen::SignatureAlgorithm, leaf_alg: &'static rcgen::SignatureAlgorithm) -> String {
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca_params.distinguished_name.push(DnType::CommonName, "Test Intermediate CA");
+        let ca_key = KeyPair::generate_for(ca_alg).unwrap();
+        let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+
+        let mut leaf_params = CertificateParams::new(vec!["example.com".to_string()]).unwrap();
+        leaf_params.is_ca = IsCa::NoCa;
+        leaf_params.distinguished_name.push(DnType::CommonName, "example.com");
+        let leaf_key = KeyPair::generate_for(leaf_alg).unwrap();
+        let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_cert, &ca_key).unwrap();
+
+        format!("{}\n{}", leaf_cert.pem(), ca_cert.pem())
+    }
+
+    #[test]
+    fn flags_chrome_2027_distrust_on_p256_ca_chain() {
+        let chain_pem = make_chain(&PKCS_ECDSA_P256_SHA256, &PKCS_ECDSA_P384_SHA384);
+        // 2026-12-05T00:00:00Z = 1796428800 -> exactly 100 days before 2027-03-15T00:00:00Z
+        let bundle = audit_cert_or_transcript_text(&chain_pem, "fullchain.pem", 1_796_428_800).unwrap();
+        assert_eq!(bundle.summary.days_until_chrome_cutoff, 100);
+        assert_eq!(bundle.summary.chrome_2027_blockers, 1);
+        assert!(bundle.has_chrome_2027_blocker());
+        assert!(bundle.findings.iter().any(|f| f.rule_id == "LPQC-CHROME-2027"));
+        assert!(bundle.warnings.is_empty());
+        assert!(!bundle.migration_scripts.is_empty());
+    }
+
+    #[test]
+    fn p384_ca_with_p256_leaf_is_not_chrome_ca_blocker_but_flags_ecc256() {
+        let chain_pem = make_chain(&PKCS_ECDSA_P384_SHA384, &PKCS_ECDSA_P256_SHA256);
+        let bundle = audit_cert_or_transcript_text(&chain_pem, "fullchain.pem", 1_796_428_800).unwrap();
+        assert_eq!(bundle.summary.chrome_2027_blockers, 0);
+        assert!(!bundle.has_chrome_2027_blocker());
+        assert_eq!(bundle.summary.critical_256_ecc, 1);
+        assert_eq!(bundle.summary.transition_cnsa10, 1);
+    }
+
+    #[test]
+    fn p384_ca_with_p384_leaf_passes_as_cnsa10_buffer() {
+        let chain_pem = make_chain(&PKCS_ECDSA_P384_SHA384, &PKCS_ECDSA_P384_SHA384);
+        let bundle = audit_cert_or_transcript_text(&chain_pem, "fullchain.pem", 1_796_428_800).unwrap();
+        assert_eq!(bundle.summary.chrome_2027_blockers, 0);
+        assert_eq!(bundle.summary.critical_256_ecc, 0);
+        assert_eq!(bundle.summary.transition_cnsa10, 2);
+        assert!(!bundle.has_high_risk());
+    }
+
+    #[test]
+    fn parses_openssl_s_client_transcript_with_hybrid_mlkem_and_p256_ca() {
+        let chain_pem = make_chain(&PKCS_ECDSA_P256_SHA256, &PKCS_ECDSA_P384_SHA384);
+        let transcript = format!(
+            "CONNECTED(00000003)\n---\nCertificate chain\n{}\n---\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol  : TLSv1.3\nServer Temp Key: X25519MLKEM768, 1216 bits\n",
+            chain_pem
+        );
+        let bundle = audit_cert_or_transcript_text(&transcript, "s_client.txt", 1_796_428_800).unwrap();
+        assert_eq!(bundle.summary.pqc_ready, 1);
+        assert_eq!(bundle.summary.chrome_2027_blockers, 1);
+    }
+
+    #[test]
+    fn parses_openssl_s_client_without_mlkem_as_critical_kex_256() {
+        let transcript = "Protocol  : TLSv1.2\nServer Temp Key: X25519, 253 bits\n";
+        let bundle = audit_cert_or_transcript_text(transcript, "legacy.txt", 1_796_428_800).unwrap();
+        assert_eq!(bundle.summary.high_classical, 1);
+        assert_eq!(bundle.summary.critical_256_ecc, 1);
+    }
+
+    #[test]
+    fn warns_when_only_single_leaf_cert_is_supplied() {
+        let mut leaf_params = CertificateParams::new(vec!["solo.example.com".to_string()]).unwrap();
+        leaf_params.is_ca = IsCa::NoCa;
+        let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let leaf_cert = leaf_params.self_signed(&leaf_key).unwrap();
+        let bundle = audit_cert_or_transcript_text(&leaf_cert.pem(), "leaf.pem", 1_796_428_800).unwrap();
+        assert!(!bundle.warnings.is_empty());
+        assert!(bundle.warnings[0].contains("March 15, 2027"));
+    }
+
+    #[test]
+    fn rejects_private_key_before_cert_parsing() {
+        let err = audit_cert_or_transcript_text(
+            "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEE...\n-----END EC PRIVATE KEY-----",
+            "oops.pem",
+            1_796_428_800,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CertAuditError::KeyGuard(_)));
+    }
+}

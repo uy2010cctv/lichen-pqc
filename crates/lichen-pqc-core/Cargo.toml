@@ -1,0 +1,22 @@
+[package]
+name = "lichen-pqc-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Zero-network offline cryptographic policy engine for Chrome March 15 2027 P-256 CA distrust, SSH/PGP 256-bit curve auditing, and NSA/NIST CNSA 1.0/2.0 transition readiness."
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+pem.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+x509-parser.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring", "pem"] }

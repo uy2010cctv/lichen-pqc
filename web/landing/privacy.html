@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — LichenPQC by LichenAgent</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="container" style="padding:48px 22px;max-width:780px;">
+  <h1>Privacy Policy (Zero Data Collection)</h1>
+  <p><strong>Effective Date:</strong> December 5, 2026</p>
+  <p>LichenPQC (CLI, Wasm Web App, Chrome/Edge/Firefox MV3 Extensions, and Tauri v2 Desktop App) performs all X.509, OpenSSH, OpenPGP, configuration, and CBOM parsing locally on your device.</p>
+  <ul>
+    <li><strong>No telemetry or analytics:</strong> LichenPQC contains zero tracking pixels, crash reporters, or usage beacons.</li>
+    <li><strong>No audit uploads:</strong> Certificates, public keys, configs, and generated reports never leave your machine. Browser extensions enforce <code>connect-src 'none'</code> and request only <code>storage</code> permission.</li>
+    <li><strong>Offline license verification:</strong> Paid <code>LPQC1</code> license keys are verified locally using an embedded Ed25519 public key without contacting any license server.</li>
+    <li><strong>Payment processing:</strong> Checkout and invoicing are handled by third-party payment processors / Merchants of Record. Our billing webhook retains only minimal order/license issuance logs needed to reissue a lost key upon request.</li>
+  </ul>
+  <p><a href="./index.html">Back to LichenPQC</a></p>
+</div>
+</body>
+</html>

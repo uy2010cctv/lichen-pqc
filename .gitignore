@@ -1,0 +1,17 @@
+# Build artifacts
+/target/
+/apps/desktop/src-tauri/target/
+/dist/
+/apps/extension/dist/
+/packages/ui-core/wasm/
+/web/landing/app/
+node_modules/
+.DS_Store
+
+# Secrets (NEVER commit private Ed25519 signing keys or Cloudflare credentials)
+.secrets/
+*.key
+.dev.vars
+.env
+.env.*
+!.env.example

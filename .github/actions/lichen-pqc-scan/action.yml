@@ -1,0 +1,45 @@
+name: "LichenPQC Offline Cryptographic Audit"
+description: "Audit X.509 certificate chains for Chrome March 15 2027 P-256 CA distrust, SSH/PGP 256-bit keys, and generate CycloneDX 1.7 CBOM + SARIF 2.1.0."
+inputs:
+  path:
+    description: "Directory to scan recursively"
+    required: false
+    default: "."
+  format:
+    description: "Output format (sarif, cyclonedx, json, html, table)"
+    required: false
+    default: "sarif"
+  output-file:
+    description: "Output report file path"
+    required: false
+    default: "lichen-pqc-report.sarif"
+  fail-on-chrome-2027:
+    description: "Fail CI (exit 2) when any P-256 CA chain triggers Chrome March 15 2027 distrust"
+    required: false
+    default: "true"
+  fail-on-256bit-ecc:
+    description: "Fail CI (exit 3) when any 256-bit ECC key or certificate is found"
+    required: false
+    default: "false"
+  license:
+    description: "Optional LPQC1 offline license key (Team tier enables white-label HTML/PDF headers)"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run LichenPQC Scan
+      shell: bash
+      run: |
+        FLAGS=(--format "${{ inputs.format }}" --out "${{ inputs.output-file }}")
+        if [[ "${{ inputs.fail-on-chrome-2027 }}" == "true" ]]; then
+          FLAGS+=(--fail-on-chrome-2027)
+        fi
+        if [[ "${{ inputs.fail-on-256bit-ecc }}" == "true" ]]; then
+          FLAGS+=(--fail-on-256bit-ecc)
+        fi
+        if [[ -n "${{ inputs.license }}" ]]; then
+          FLAGS+=(--license "${{ inputs.license }}")
+        fi
+        lichen-pqc "${FLAGS[@]}" scan "${{ inputs.path }}"

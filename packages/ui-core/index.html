@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LichenPQC — Offline P-256 / 256-Bit ECC &amp; CBOM Auditor</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <img src="./logo.svg" alt="LichenAgent Logo" width="30" height="30">
+      <div>
+        <h1>LichenPQC</h1>
+        <div class="brand-sub">Offline P-256 / 256-Bit ECC &amp; CycloneDX 1.7 CBOM Auditor</div>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span id="cutoff-pill" class="pill pill-red">Chrome P-256 CA Cutoff: 2027-03-15</span>
+      <span id="runtime-pill" class="pill pill-moss">Initializing Rust Wasm...</span>
+      <span id="tier-pill" class="pill">Plan: Free ($0)</span>
+      <button id="theme-toggle" class="btn btn-small" type="button">Dark Mode</button>
+    </div>
+  </header>
+
+  <div id="keyguard-banner" class="keyguard-banner" role="alert">
+    <strong id="keyguard-title">KEY GUARD TRIGGERED</strong>
+    <div id="keyguard-msg"></div>
+    <div id="keyguard-note" class="muted" style="margin-top:6px;"></div>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="tls" type="button">TLS &amp; Chrome 2027</button>
+    <button class="tab-btn" data-tab="ssh" type="button">SSH &amp; PGP Keys</button>
+    <button class="tab-btn" data-tab="cbom" type="button">CBOM, Configs &amp; License</button>
+  </nav>
+
+  <!-- TAB 1: TLS & Chrome 2027-03-15 -->
+  <section id="panel-tls" class="panel active">
+    <div class="card">
+      <h2>Chrome March 15, 2027 ECDSA P-256 CA Distrust Audit</h2>
+      <p class="muted">
+        Paste a full PEM certificate chain, drop a local <code>.pem / .crt / .der</code> file, or paste offline <code>openssl s_client -showcerts</code> output. Zero data leaves this device.
+      </p>
+      <div class="cmd-box">
+        <code id="openssl-cmd">openssl s_client -showcerts -connect example.com:443 -groups X25519MLKEM768 &lt;/dev/null</code>
+        <button id="copy-openssl-btn" class="btn btn-small" type="button">Copy Command</button>
+      </div>
+      <textarea id="tls-input" rows="7" placeholder="Paste PEM certificate chain (fullchain.pem) or openssl s_client -showcerts output here..."></textarea>
+      <div class="row">
+        <button id="run-tls-btn" class="btn btn-primary" type="button">Audit TLS Chain Offline</button>
+        <label class="btn" style="display:inline-flex;align-items:center;gap:6px;">
+          Upload .pem / .crt / .der
+          <input id="tls-file" type="file" accept=".pem,.crt,.cer,.der,.txt" style="display:none;">
+        </label>
+        <button id="sample-tls-btn" class="btn" type="button">Load Sample Transcript</button>
+        <button id="clear-tls-btn" class="btn" type="button">Clear</button>
+      </div>
+    </div>
+
+    <div class="card desktop-only">
+      <h3>Desktop Opt-In Live TLS Batch Probe (Off by Default)</h3>
+      <p class="muted">
+        Explicitly opt in below to run local <code>openssl s_client -showcerts</code> against one or more hostnames (one per line). Disabled unless checked.
+      </p>
+      <label class="row" style="margin-top:4px;margin-bottom:8px;">
+        <input id="optin-probe-check" type="checkbox">
+        <span>I explicitly authorize outbound TLS handshake probes from this desktop app</span>
+      </label>
+      <textarea id="domains-input" rows="3" placeholder="example.com&#10;api.yourdomain.com:443"></textarea>
+      <div class="row">
+        <button id="run-probe-btn" class="btn btn-primary" type="button" disabled>Probe Domains</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: SSH & PGP 256-Bit Keys -->
+  <section id="panel-ssh" class="panel">
+    <div class="card">
+      <h2>SSH &amp; OpenPGP / GPG 256-Bit Curve Migration Auditor</h2>
+      <p class="muted">
+        Paste <code>ssh-add -L</code>, <code>~/.ssh/*.pub</code>, <code>authorized_keys</code>, <code>sshd_config</code>, <code>gpg -k --with-colons</code>, or ASCII-armored PGP public keys. Recognizes OpenSSH <code>ecdsa-sha2-nistp384</code> and upstream composite <code>mldsa87-p384</code>.
+      </p>
+      <div class="cmd-box">
+        <code id="ssh-cmd">ssh-add -L; gpg -k --with-colons</code>
+        <button id="copy-ssh-btn" class="btn btn-small" type="button">Copy Local Inspect Command</button>
+      </div>
+      <textarea id="ssh-input" rows="7" placeholder="Paste public SSH keys, sshd_config, gpg --with-colons, or -----BEGIN PGP PUBLIC KEY BLOCK-----..."></textarea>
+      <div class="row">
+        <button id="run-ssh-btn" class="btn btn-primary" type="button">Audit SSH / PGP Offline</button>
+        <label class="btn" style="display:inline-flex;align-items:center;gap:6px;">
+          Upload .pub / .asc / config
+          <input id="ssh-file" type="file" accept=".pub,.asc,.pgp,.txt,.conf" style="display:none;">
+        </label>
+        <button id="sample-ssh-btn" class="btn" type="button">Load Sample Keys</button>
+        <button id="desktop-ssh-btn" class="btn desktop-only" type="button">Scan ~/.ssh Public Keys</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: CBOM, Configs & License -->
+  <section id="panel-cbom" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Server, ACME &amp; Runtime Config Audit</h2>
+        <p class="muted">
+          Inspect <code>nginx.conf</code>, <code>Caddyfile</code>, Certbot <code>renewal.conf</code>, <code>acme.sh</code>, Kubernetes <code>cert-manager.yaml</code>, <code>go.mod</code> (Go &lt; 1.24), or <code>Dockerfile</code> (OpenSSL &lt; 3.5).
+        </p>
+        <input id="cfg-filename" type="text" value="nginx.conf" aria-label="Config filename" style="margin-bottom:8px;">
+        <textarea id="cfg-input" rows="6" placeholder="ssl_protocols TLSv1.2 TLSv1.3;&#10;ssl_ecdh_curve prime256v1;&#10;elliptic_curve = secp256r1"></textarea>
+        <div class="row">
+          <button id="run-cfg-btn" class="btn btn-primary" type="button">Audit Config Offline</button>
+          <button id="sample-cfg-btn" class="btn" type="button">Load Sample Config</button>
+        </div>
+        <div class="desktop-only" style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;">
+          <h3>Desktop Recursive Folder CBOM Scan</h3>
+          <div class="row">
+            <input id="desktop-dir-input" type="text" placeholder="/etc/ssl or /path/to/repo" style="flex:1;">
+            <button id="desktop-scan-btn" class="btn btn-primary" type="button">Scan Folder</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Offline Ed25519 License &amp; Zero-Network Proof</h2>
+        <p class="muted">
+          Pay once ($19 Pro / $49 Team), verify strictly offline via embedded Ed25519 public key. No accounts, no license server phone-home.
+        </p>
+        <textarea id="license-input" rows="3" placeholder="Paste LPQC1.<payload>.<ed25519_sig> license key here..."></textarea>
+        <div class="row">
+          <button id="verify-lic-btn" class="btn btn-primary" type="button">Activate Offline</button>
+          <button id="clear-lic-btn" class="btn" type="button">Reset to Free</button>
+        </div>
+        <div id="license-status" class="muted" style="margin-top:8px;"></div>
+        <pre id="proof-box" class="code">{
+  "permissions": ["storage"],
+  "host_permissions": [],
+  "csp": "connect-src 'none'"
+}</pre>
+        <div class="row">
+          <button id="test-keyguard-btn" class="btn btn-small" type="button">Test KeyGuard Blocker</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SHARED RESULTS VIEW -->
+  <section id="results-section" class="card" style="display:none;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <h2 style="margin:0;">Audit Results</h2>
+      <div class="row" style="margin:0;">
+        <button id="export-cdx-btn" class="btn btn-small" type="button">Export CycloneDX 1.7</button>
+        <button id="export-sarif-btn" class="btn btn-small" type="button">Export SARIF 2.1.0</button>
+        <button id="export-html-btn" class="btn btn-small btn-primary" type="button">Export Printable HTML / PDF</button>
+      </div>
+    </div>
+    <div id="verdict-bar" class="verdict-bar"></div>
+    <div id="kpi-grid" class="kpis"></div>
+    <div id="warnings-box"></div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:22%;">Severity / Rule</th>
+            <th style="width:28%;">Asset &amp; Location</th>
+            <th style="width:16%;">Algorithm</th>
+            <th style="width:34%;">Remediation</th>
+          </tr>
+        </thead>
+        <tbody id="findings-tbody"></tbody>
+      </table>
+    </div>
+    <div id="scripts-box" style="margin-top:14px;"></div>
+  </section>
+
+  <footer class="footer-note">
+    <div id="boundary-note"></div>
+  </footer>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
