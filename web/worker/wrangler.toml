@@ -4,8 +4,8 @@ compatibility_date = "2026-12-01"
 
 [vars]
 PUBLIC_SITE_URL = "https://lichenagent.com/pqc/"
-PRO_PRODUCT_IDS = "prod_lichen_pqc_pro,pri_lichen_pqc_pro"
-TEAM_PRODUCT_IDS = "prod_lichen_pqc_team,pri_lichen_pqc_team"
+PRO_PRODUCT_IDS = "prod_67OyIdQqwBXwPQi0t5Seem"
+TEAM_PRODUCT_IDS = "prod_1Z1Afqt00jg54GlkLDUs1l"
 MAX_WEBHOOK_AGE_SECONDS = "300"
 
 # Configure sensitive secrets with `wrangler secret put`:
