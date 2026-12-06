@@ -29,7 +29,12 @@ function extractOrder(provider, event, env) {
     if (eventType && !["checkout.completed", "order.paid", "payment.succeeded"].includes(eventType)) {
       return { ignored: true, reason: `Unhandled Creem event: ${eventType}` };
     }
-    const productId = obj.product?.id || obj.product_id || "";
+    const productId =
+      (typeof obj.product === "string" ? obj.product : obj.product?.id) ||
+      (typeof obj.order?.product === "string" ? obj.order.product : obj.order?.product?.id) ||
+      obj.order?.product_id ||
+      obj.product_id ||
+      "";
     const amountCents = Number(obj.order?.amount ?? obj.amount ?? 1900);
     return {
       orderId: String(obj.order?.id || obj.id || ""),
@@ -85,23 +90,39 @@ async function sendReceiptEmailIfConfigured(env, { holder, licenseKey, payload }
     },
     body: JSON.stringify({
       from: env.RESEND_FROM_EMAIL || "LichenAgent Billing <kris@lichenagent.com>",
+      reply_to: "kris@lichenagent.com",
       to: [holder],
       subject: `Your LichenPQC ${payload.tier.toUpperCase()} Offline License Key (${payload.id})`,
       text: [
         `Thank you for purchasing LichenPQC (${payload.tier.toUpperCase()}, ${payload.seats} seat(s)).`,
         "",
-        "Offline Ed25519 License Key (paste into LichenPQC Extension, Web App, Desktop, or CLI):",
+        "Offline Ed25519 License Key (paste into LichenPQC Extension, Offline Web App, Desktop, or CLI):",
         licenseKey,
+        "",
+        "Offline Web App (zero-network Wasm):",
+        "https://lichenagent.com/pqc/app/",
+        "",
+        "CLI / macOS Desktop / Browser Extension Downloads:",
+        "https://github.com/uy2010cctv/lichen-pqc/releases/tag/v1.0.0",
         "",
         "CLI activation:",
         `mkdir -p ~/.config/lichen-pqc && printf '%s\\n' '${licenseKey}' > ~/.config/lichen-pqc/license.key`,
         "lichen-pqc license status",
         "",
         "LichenPQC verifies this signature strictly offline — zero license server calls.",
+        "Support: kris@lichenagent.com",
       ].join("\n"),
     }),
   });
-  return { sent: res.ok, status: res.status };
+  let detail;
+  if (!res.ok) {
+    try {
+      detail = (await res.text()).slice(0, 200);
+    } catch {
+      detail = undefined;
+    }
+  }
+  return { sent: res.ok, status: res.status, ...(detail ? { detail } : {}) };
 }
 
 export async function handleRequest(request, env, nowSec = Math.floor(Date.now() / 1000)) {
@@ -114,6 +135,7 @@ export async function handleRequest(request, env, nowSec = Math.floor(Date.now()
       providers: ["creem", "paddle", "stripe"],
       site: env.PUBLIC_SITE_URL || "https://lichenagent.com/pqc/",
       signing_key_configured: Boolean(env.ED25519_PRIVATE_KEY_HEX),
+      email_configured: Boolean(env.RESEND_API_KEY),
       configured_providers: {
         creem: Boolean(env.CREEM_WEBHOOK_SECRET),
         paddle: Boolean(env.PADDLE_WEBHOOK_SECRET),

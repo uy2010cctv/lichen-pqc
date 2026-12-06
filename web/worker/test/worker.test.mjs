@@ -31,7 +31,29 @@ test("GET /health reports all three supported MoR/payment providers", async () =
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.ok, true);
+  assert.equal(data.email_configured, false);
   assert.deepEqual(data.providers, ["creem", "paddle", "stripe"]);
+});
+
+test("Creem webhook resolves Team tier when order.product is a string ID even with discount", async () => {
+  const body = JSON.stringify({
+    eventType: "checkout.completed",
+    object: {
+      order: { id: "ord_creem_team_002", product: "prod_lichen_pqc_team", amount: 2500 },
+      customer: { email: "team@devsecops.example" },
+    },
+  });
+  const sig = await hmacSha256Hex(BASE_ENV.CREEM_WEBHOOK_SECRET, body);
+  const req = new Request("https://worker.lichenagent.com/webhooks/creem", {
+    method: "POST",
+    headers: { "creem-signature": sig, "content-type": "application/json" },
+    body,
+  });
+  const res = await handleRequest(req, BASE_ENV, NOW);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.tier, "team");
+  assert.equal(data.seats, 5);
 });
 
 test("Creem webhook verifies HMAC, issues Pro LPQC1 key, and Rust CLI verifies offline", async () => {
