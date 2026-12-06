@@ -1,0 +1,168 @@
+name: "LichenPQC — Chrome 2027 P-256 CA, 256-Bit ECC & CBOM Auditor"
+description: "Offline Rust auditor for Chrome 2027-03-15 P-256 CA distrust, 256-bit ECC/SSH/PGP keys, GM SM2/TLCP configs, CycloneDX 1.7 CBOM, and SARIF 2.1.0."
+author: "LichenAgent"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  mode:
+    description: "Audit subcommand: scan | cert | ssh-pgp | config | tls-probe"
+    required: false
+    default: "scan"
+  target:
+    description: "Directory, file path, or hostname (for tls-probe)"
+    required: false
+    default: "."
+  version:
+    description: "LichenPQC release tag to download (e.g. v1.1.0)"
+    required: false
+    default: "v1.1.0"
+  fail-on-chrome-2027:
+    description: "Fail workflow (exit 2) when any CA chain hits Chrome 2027-03-15 ECDSA P-256 distrust"
+    required: false
+    default: "true"
+  fail-on-256bit-ecc:
+    description: "Fail workflow (exit 3) when any 256-bit ECC key or cert is detected"
+    required: false
+    default: "false"
+  fail-on-high-risk:
+    description: "Fail workflow (exit 4) when any Chrome-2027, Critical, or High finding exists"
+    required: false
+    default: "false"
+  sarif-file:
+    description: "Output path for SARIF 2.1.0 report (leave empty to skip)"
+    required: false
+    default: "lichen-pqc.sarif.json"
+  cbom-file:
+    description: "Output path for CycloneDX 1.7 CBOM JSON (leave empty to skip)"
+    required: false
+    default: "lichen-pqc-cbom.json"
+  license:
+    description: "Optional offline Ed25519 Team/Pro license token (LPQC1...)"
+    required: false
+    default: ""
+
+outputs:
+  sarif-file:
+    description: "Path to generated SARIF 2.1.0 file"
+    value: ${{ steps.run.outputs.sarif_file }}
+  cbom-file:
+    description: "Path to generated CycloneDX 1.7 CBOM file"
+    value: ${{ steps.run.outputs.cbom_file }}
+  exit-code:
+    description: "LichenPQC CLI exit code (0=pass, 2=Chrome 2027 CA, 3=256-bit ECC, 4=High risk)"
+    value: ${{ steps.run.outputs.exit_code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Resolve LichenPQC Binary
+      id: install
+      shell: bash
+      env:
+        LPQC_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        BIN_DIR="${RUNNER_TEMP}/lichen-pqc-bin"
+        mkdir -p "${BIN_DIR}"
+        BIN="${BIN_DIR}/lichen-pqc"
+
+        OS="$(uname -s)"
+        ARCH="$(uname -m)"
+        ASSET=""
+        if [[ "${OS}" == "Linux" && "${ARCH}" == "x86_64" ]]; then
+          ASSET="lichen-pqc-linux-x64"
+        elif [[ "${OS}" == "Darwin" && "${ARCH}" == "arm64" ]]; then
+          ASSET="lichen-pqc-macos-arm64"
+        fi
+
+        DOWNLOADED=0
+        if [[ -n "${ASSET}" ]]; then
+          BASE_URL="https://github.com/uy2010cctv/lichen-pqc/releases/download/${LPQC_VERSION}"
+          if curl -fsSL "${BASE_URL}/${ASSET}" -o "${BIN}" && curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${BIN_DIR}/SHA256SUMS.txt"; then
+            EXPECTED="$(awk -v a="${ASSET}" '$2 == a || $2 == ("./" a) {print $1; exit}' "${BIN_DIR}/SHA256SUMS.txt")"
+            if [[ -n "${EXPECTED}" ]]; then
+              ACTUAL="$( (sha256sum "${BIN}" 2>/dev/null || shasum -a 256 "${BIN}") | awk '{print $1}' )"
+              if [[ "${ACTUAL}" != "${EXPECTED}" ]]; then
+                echo "::error::SHA-256 mismatch for ${ASSET}: expected ${EXPECTED}, got ${ACTUAL}"
+                exit 1
+              fi
+              chmod +x "${BIN}"
+              DOWNLOADED=1
+              echo "Verified ${ASSET} (${LPQC_VERSION}) SHA-256: ${ACTUAL}"
+            fi
+          fi
+        fi
+
+        if [[ "${DOWNLOADED}" -eq 0 ]]; then
+          echo "Prebuilt binary unavailable for ${OS}/${ARCH} ${LPQC_VERSION}; building from action source..."
+          cargo build --release --manifest-path "${GITHUB_ACTION_PATH}/Cargo.toml" -p lichen-pqc-cli
+          cp "${GITHUB_ACTION_PATH}/target/release/lichen-pqc" "${BIN}"
+          chmod +x "${BIN}"
+        fi
+
+        echo "bin=${BIN}" >> "${GITHUB_OUTPUT}"
+
+    - name: Run LichenPQC Audit
+      id: run
+      shell: bash
+      env:
+        LPQC_BIN: ${{ steps.install.outputs.bin }}
+        LPQC_MODE: ${{ inputs.mode }}
+        LPQC_TARGET: ${{ inputs.target }}
+        LPQC_SARIF: ${{ inputs.sarif-file }}
+        LPQC_CBOM: ${{ inputs.cbom-file }}
+        LPQC_FAIL_CHROME: ${{ inputs.fail-on-chrome-2027 }}
+        LPQC_FAIL_ECC256: ${{ inputs.fail-on-256bit-ecc }}
+        LPQC_FAIL_HIGH: ${{ inputs.fail-on-high-risk }}
+        LPQC_LICENSE: ${{ inputs.license }}
+      run: |
+        set -euo pipefail
+        LIC_ARGS=()
+        if [[ -n "${LPQC_LICENSE}" ]]; then
+          LIC_ARGS=(--license "${LPQC_LICENSE}")
+        fi
+
+        SUB_ARGS=()
+        if [[ "${LPQC_MODE}" == "tls-probe" ]]; then
+          SUB_ARGS=(tls-probe --host "${LPQC_TARGET}")
+        else
+          SUB_ARGS=("${LPQC_MODE}" "${LPQC_TARGET}")
+        fi
+
+        # 1. Emit CycloneDX 1.7 CBOM (always non-failing export pass)
+        if [[ -n "${LPQC_CBOM}" ]]; then
+          "${LPQC_BIN}" "${LIC_ARGS[@]}" --format cyclonedx --out "${LPQC_CBOM}" "${SUB_ARGS[@]}"
+          echo "cbom_file=${LPQC_CBOM}" >> "${GITHUB_OUTPUT}"
+        fi
+
+        # 2. Emit SARIF 2.1.0 (always non-failing export pass so Code Scanning receives findings even on gate failure)
+        if [[ -n "${LPQC_SARIF}" ]]; then
+          "${LPQC_BIN}" "${LIC_ARGS[@]}" --format sarif --out "${LPQC_SARIF}" "${SUB_ARGS[@]}"
+          echo "sarif_file=${LPQC_SARIF}" >> "${GITHUB_OUTPUT}"
+        fi
+
+        # 3. Run table report with configured CI failure gates
+        GATE_ARGS=()
+        [[ "${LPQC_FAIL_CHROME}" == "true" ]] && GATE_ARGS+=(--fail-on-chrome-2027)
+        [[ "${LPQC_FAIL_ECC256}" == "true" ]] && GATE_ARGS+=(--fail-on-256bit-ecc)
+        [[ "${LPQC_FAIL_HIGH}" == "true" ]] && GATE_ARGS+=(--fail-on-high-risk)
+
+        set +e
+        SUMMARY="$("${LPQC_BIN}" "${LIC_ARGS[@]}" "${GATE_ARGS[@]}" --format table "${SUB_ARGS[@]}" 2>&1)"
+        RC=$?
+        set -e
+
+        echo "${SUMMARY}"
+        echo "exit_code=${RC}" >> "${GITHUB_OUTPUT}"
+
+        {
+          echo "### LichenPQC Audit Summary (\`${LPQC_MODE} ${LPQC_TARGET}\`)"
+          echo ""
+          echo '```text'
+          echo "${SUMMARY}"
+          echo '```'
+        } >> "${GITHUB_STEP_SUMMARY}"
+
+        exit "${RC}"
