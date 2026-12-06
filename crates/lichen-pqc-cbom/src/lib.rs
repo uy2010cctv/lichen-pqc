@@ -60,4 +60,22 @@ mod tests {
         assert!(bundle.warnings.iter().any(|w| w.contains("KeyGuard safely skipped 1 file")));
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn maps_gm_sm2_sm4_sm3_primitives_in_cyclonedx_1_7() {
+        let bundle = lichen_pqc_core::audit_config_text(
+            "enable_ntls on;\nssl_ciphers TLS_SM4_GCM_SM3;\ncipher = sm4-gcm\ndigest = sm3\n",
+            "tlcp.conf",
+            1_796_428_800,
+        )
+        .unwrap();
+        let cdx = to_cyclonedx_1_7(&bundle);
+        let comps = cdx["components"].as_array().unwrap();
+        assert_eq!(comps.len(), 4);
+        assert_eq!(comps[0]["cryptoProperties"]["algorithmProperties"]["primitive"], "signature");
+        assert_eq!(comps[1]["cryptoProperties"]["algorithmProperties"]["primitive"], "block-cipher");
+        assert_eq!(comps[2]["cryptoProperties"]["algorithmProperties"]["primitive"], "block-cipher");
+        assert_eq!(comps[3]["cryptoProperties"]["algorithmProperties"]["primitive"], "hash");
+        assert_eq!(comps[0]["cryptoProperties"]["oid"], "1.2.156.10197.1.301");
+    }
 }

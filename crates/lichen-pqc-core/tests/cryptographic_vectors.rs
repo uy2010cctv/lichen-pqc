@@ -218,3 +218,39 @@ fn vector_risk_tier_sarif_levels() {
     assert_eq!(RiskTier::TransitionCnsa10.sarif_level(), "note");
     assert_eq!(RiskTier::PqcReady.sarif_level(), "note");
 }
+
+#[test]
+fn vector_gm_tlcp_sm2_sm3_sm4_and_tongsuo_config_inventory() {
+    let cfg = "\
+server {
+    listen 443 ssl;
+    enable_ntls on;
+    ssl_sign_certificate /etc/ssl/gm/sign.crt;
+    ssl_enc_certificate /etc/ssl/gm/enc.crt;
+    ssl_ciphers ECC-SM2-SM4-CBC-SM3:ECDHE-SM2-SM4-GCM-SM3;
+    # RFC 8998 TLS 1.3 GM symmetric/hash suite
+    ssl_ciphers TLS_SM4_GCM_SM3;
+    # Dockerfile / runtime note
+    # tongsuo ignored in comment
+}
+RUN apt-get install -y tongsuo gmssl
+";
+    let b = audit_config_text(cfg, "nginx_tlcp.conf", NOW_2026_12_05).unwrap();
+    assert_eq!(b.summary.chrome_2027_blockers, 0);
+    assert!(!b.has_chrome_2027_blocker());
+    assert!(b.has_256bit_ecc());
+    assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-GM-TLCP-CFG"));
+    assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-GM-SM4-SM3"));
+    assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-GM-RUNTIME"));
+    assert!(b.warnings.iter().any(|w| w.contains("GB/T 39786")));
+}
+
+#[test]
+fn vector_gm_tlcp_handshake_transcript() {
+    let txt = "Protocol  : NTLSv1.1\nServer Temp Key: ECDHE, SM2, 256 bits\n";
+    let b = audit_cert_or_transcript_text(txt, "gmssl_s_client.txt", NOW_2026_12_05).unwrap();
+    assert_eq!(b.summary.chrome_2027_blockers, 0);
+    assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-GM-TLCP-HANDSHAKE"));
+    assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-GM-SM2-KEX"));
+    assert!(b.has_256bit_ecc());
+}

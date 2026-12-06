@@ -136,3 +136,60 @@ fn cli_blocks_private_key_via_key_guard() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_inventories_real_openssl_sm2_cert_without_chrome_false_positive() {
+    let dir = std::env::temp_dir().join("lichen_pqc_cli_gm_sm2");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let sm2_key = dir.join("sm2.key");
+    let sm2_crt = dir.join("sm2.crt");
+
+    let s1 = Command::new("openssl")
+        .args(["genpkey", "-algorithm", "SM2", "-out", sm2_key.to_str().unwrap()])
+        .status()
+        .unwrap();
+    assert!(s1.success(), "openssl genpkey SM2 failed");
+
+    let s2 = Command::new("openssl")
+        .args([
+            "req", "-new", "-x509", "-key", sm2_key.to_str().unwrap(), "-sm3",
+            "-subj", "/CN=sm2-gateway.example.cn/O=LichenTest",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-days", "365", "-out", sm2_crt.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(s2.success(), "openssl req SM2 x509 failed");
+
+    // Must NOT fail Chrome 2027-03-15 WebPKI P-256 CA gate
+    let out_chrome = Command::new(cli_bin())
+        .args(["--fail-on-chrome-2027", "--format", "json", "cert", sm2_crt.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out_chrome.status.code(), Some(0), "SM2 CA should not trigger Chrome 2027 blocker; stderr: {}", String::from_utf8_lossy(&out_chrome.stderr));
+    let json_text = String::from_utf8(out_chrome.stdout).unwrap();
+    assert!(json_text.contains("LPQC-GM-SM2"));
+    assert!(json_text.contains("1.2.156.10197.1.301"));
+    assert!(json_text.contains("GB/T 39786"));
+
+    // Must exit code 3 on --fail-on-256bit-ecc (SM2 is 256-bit ECC)
+    let out_ecc = Command::new(cli_bin())
+        .args(["--fail-on-256bit-ecc", "cert", sm2_crt.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out_ecc.status.code(), Some(3));
+
+    // CycloneDX 1.7 must mark lichen:gm_national_crypto = true & OID 1.2.156.10197.1.301
+    let cdx_out = Command::new(cli_bin())
+        .args(["--format", "cyclonedx", "cert", sm2_crt.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(cdx_out.status.success());
+    let cdx_text = String::from_utf8(cdx_out.stdout).unwrap();
+    assert!(cdx_text.contains("1.2.156.10197.1.301"));
+    assert!(cdx_text.contains("\"lichen:gm_national_crypto\""));
+
+    let _ = fs::remove_dir_all(&dir);
+}

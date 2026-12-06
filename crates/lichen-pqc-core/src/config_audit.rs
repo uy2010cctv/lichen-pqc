@@ -17,8 +17,8 @@ fn parse_minor_version(line: &str, prefix: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 
-/// Scans Nginx, Caddy, HAProxy, Envoy, Certbot, acme.sh, K8s cert-manager, OpenSSL,
-/// `go.mod`, and `Dockerfile` text for 256-bit ECC / ACME / runtime PQC pitfalls.
+/// Scans Nginx, Tongsuo/Tengine TLCP, Caddy, HAProxy, Envoy, Certbot, acme.sh, K8s cert-manager,
+/// OpenSSL/GmSSL, `go.mod`, and `Dockerfile` text for 256-bit ECC, GM (SM2/SM3/SM4/TLCP), ACME, and runtime PQC pitfalls.
 pub fn audit_config_text(
     raw_input: &str,
     source_name: &str,
@@ -28,6 +28,8 @@ pub fn audit_config_text(
     guard_and_zeroize(&mut owned)?;
 
     let mut findings = Vec::new();
+    let mut warnings = Vec::new();
+    let mut saw_gm = false;
     let lower_name = source_name.to_ascii_lowercase();
 
     for (idx, line) in owned.lines().enumerate() {
@@ -218,10 +220,151 @@ pub fn audit_config_text(
                 }
             }
         }
+
+        // 6. Chinese National Cryptography (GM/T): TLCP/NTLS, SM2, SM3, SM4, Tongsuo, BabaSSL, GmSSL (read-only CBOM inventory)
+        let has_tlcp_or_sm2 = lower.contains("enable_ntls")
+            || lower.contains("ssl_sign_certificate")
+            || lower.contains("ssl_enc_certificate")
+            || lower.contains("ecc-sm2-")
+            || lower.contains("ecdhe-sm2-")
+            || lower.contains("sm2_with_sm4")
+            || lower.contains("sm2p256v1")
+            || ((lower.contains("ssl_protocols") || lower.contains("protocols"))
+                && (lower.contains("ntls") || lower.contains("tlcp")))
+            || ((lower.contains("ssl_ciphers")
+                || lower.contains("ssl_ecdh_curve")
+                || lower.contains("cipher")
+                || lower.contains("algorithm")
+                || lower.contains("key_type")
+                || lower.contains("curve"))
+                && lower.contains("sm2"));
+
+        let has_sm4_or_sm3_only = !has_tlcp_or_sm2
+            && (lower.contains("tls_sm4_gcm_sm3")
+                || lower.contains("tls_sm4_ccm_sm3")
+                || lower.contains("sm4-gcm")
+                || lower.contains("sm4-cbc")
+                || lower.contains("sm4-ctr")
+                || ((lower.contains("cipher")
+                    || lower.contains("digest")
+                    || lower.contains("hash")
+                    || lower.contains("algorithm")
+                    || lower.contains("ssl_ciphers"))
+                    && (lower.contains("sm4") || lower.contains("sm3"))));
+
+        let has_gm_runtime = lower.contains("tongsuo")
+            || lower.contains("babassl")
+            || lower.contains("gmssl");
+
+        if has_tlcp_or_sm2 {
+            saw_gm = true;
+            findings.push(AuditFinding {
+                rule_id: "LPQC-GM-TLCP-CFG".to_string(),
+                severity: RiskTier::HighClassical,
+                category: AssetCategory::ServerConfig,
+                title: "National Crypto SM2 / TLCP (NTLS) Gateway Config Inventoried".to_string(),
+                target: trimmed.to_string(),
+                algorithm: if lower.contains("sm4") && lower.contains("sm3") {
+                    "TLCP SM2 / SM4-128 / SM3".to_string()
+                } else {
+                    "GM SM2 / TLCP (256-bit ECC)".to_string()
+                },
+                key_bits: Some(256),
+                oid: Some("1.2.156.10197.1.301".to_string()),
+                location: source_name.to_string(),
+                line: Some(line_no),
+                detail: "Detected Chinese National Cryptography SM2 / TLCP (NTLS) configuration. SM2 is a 256-bit classical elliptic curve not impacted by Chrome's 2027-03-15 WebPKI P-256 CA cutoff, but requires CBOM tracking for future post-quantum migration once China's NGCC standard finalizes (round-1 evaluation expected June 2027). Read-only internal inventory only; not a statutory GB/T 39786 report.".to_string(),
+                remediation: "Retain compliant TLCP/SM2 config for domestic requirements, maintain separate international TLS 1.3 (P-384 + X25519MLKEM768) listener for public browsers, and track Tongsuo/GmSSL updates for NGCC PQC support.".to_string(),
+                remediation_commands: vec![
+                    "# Export internal CBOM snapshot for domestic + international crypto inventory".to_string(),
+                    "lichen-pqc --format cyclonedx config nginx_tlcp.conf --out cbom_tlcp.json".to_string(),
+                ],
+                chrome_2027_affected: false,
+                ecc_256_affected: true,
+            });
+        } else if has_sm4_or_sm3_only {
+            saw_gm = true;
+            let (alg_label, bits, oid, detail_msg) = if lower.contains("sm4") && lower.contains("sm3") {
+                (
+                    "SM4-128 + SM3-256 (GM/T Symmetric/Hash)".to_string(),
+                    Some(128),
+                    Some("1.2.156.10197.1.104".to_string()),
+                    "Detected SM4 (128-bit block cipher) and SM3 (256-bit hash). Symmetric and hash primitives face lower post-quantum urgency than asymmetric SM2/RSA/ECC (Grover's algorithm halves effective search exponent rather than breaking keys via Shor's algorithm); inventory in CBOM and track NGCC next-generation symmetric/hash standards.",
+                )
+            } else if lower.contains("sm4") {
+                (
+                    "SM4-128 (GM/T 0002 Block Cipher)".to_string(),
+                    Some(128),
+                    Some("1.2.156.10197.1.104".to_string()),
+                    "Detected SM4 128-bit block cipher. Classically strong today; under Grover's algorithm 128-bit keys yield ~64-bit ideal quantum margin, so log in CBOM for long-term symmetric key-length tracking (lower urgency than asymmetric SM2/RSA/ECC).",
+                )
+            } else {
+                (
+                    "SM3-256 (GM/T 0004 Hash)".to_string(),
+                    Some(256),
+                    Some("1.2.156.10197.1.401".to_string()),
+                    "Detected SM3 256-bit cryptographic hash. Classically strong today with ~128-bit Grover preimage margin; log in CBOM and monitor NGCC hash algorithm updates.",
+                )
+            };
+            findings.push(AuditFinding {
+                rule_id: "LPQC-GM-SM4-SM3".to_string(),
+                severity: RiskTier::Info,
+                category: AssetCategory::ServerConfig,
+                title: format!("National Crypto Symmetric/Hash Asset Inventoried ({})", alg_label),
+                target: trimmed.to_string(),
+                algorithm: alg_label,
+                key_bits: bits,
+                oid,
+                location: source_name.to_string(),
+                line: Some(line_no),
+                detail: format!("{} Read-only internal CBOM inventory only.", detail_msg),
+                remediation: "No immediate replacement required; prioritize asymmetric key migration (WebPKI P-256 CA -> P-384/RSA-3072, TLS 1.3 X25519MLKEM768) first and monitor NGCC standardization.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+
+        if has_gm_runtime {
+            saw_gm = true;
+            let rt_name = if lower.contains("tongsuo") {
+                "Tongsuo (Copperlock)"
+            } else if lower.contains("babassl") {
+                "BabaSSL (legacy Tongsuo)"
+            } else {
+                "GmSSL"
+            };
+            findings.push(AuditFinding {
+                rule_id: "LPQC-GM-RUNTIME".to_string(),
+                severity: RiskTier::Info,
+                category: AssetCategory::RuntimeDependency,
+                title: format!("National Crypto Runtime Library Inventoried ({})", rt_name),
+                target: trimmed.to_string(),
+                algorithm: rt_name.to_string(),
+                key_bits: None,
+                oid: None,
+                location: source_name.to_string(),
+                line: Some(line_no),
+                detail: format!(
+                    "Detected {} runtime reference. Inventory domestic crypto libraries alongside OpenSSL/Go runtimes so crypto-agility upgrades can be planned once China's NGCC PQC standards publish (round-1 ~2027-06). Note: BabaSSL was renamed to Tongsuo.",
+                    rt_name
+                ),
+                remediation: "Track upstream Tongsuo / GmSSL releases for PQC & TLCP hybrid support; migrate legacy BabaSSL references to maintained Tongsuo releases.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+    }
+
+    if saw_gm {
+        warnings.push(
+            "National Cryptography (SM2/SM3/SM4/TLCP) read-only inventory notice: this scan provides internal CBOM pre-assessment only, does not manufacture certified commercial crypto modules, and does not replace a statutory GB/T 39786 report by an OSCCA-accredited lab.".to_string(),
+        );
     }
 
     let mut scripts = Vec::new();
-    if findings.iter().any(|f| f.severity.is_high_risk()) {
+    if findings.iter().any(|f| f.severity.is_high_risk() && !f.rule_id.starts_with("LPQC-GM-")) {
         scripts.push(MigrationScript {
             title: "Server & ACME Configuration PQC Hardening Checklist".to_string(),
             scope: "Nginx / Caddy / Certbot / Runtime".to_string(),
@@ -233,7 +376,7 @@ pub fn audit_config_text(
         });
     }
 
-    Ok(AuditBundle::from_findings(findings, scripts, vec![], now_unix))
+    Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
 }
 
 #[cfg(test)]

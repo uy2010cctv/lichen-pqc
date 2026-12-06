@@ -89,6 +89,7 @@ fn classify_spki(spki: &SubjectPublicKeyInfo<'_>) -> (String, Option<u32>, Strin
                 .unwrap_or_else(|| "unknown-curve".to_string());
             match curve_oid.as_str() {
                 "1.2.840.10045.3.1.7" => ("ECDSA P-256 (secp256r1)".to_string(), Some(256), curve_oid),
+                "1.2.156.10197.1.301" => ("SM2 (GM/T 0003 sm2p256v1)".to_string(), Some(256), curve_oid),
                 "1.3.132.0.10" => ("ECDSA secp256k1".to_string(), Some(256), curve_oid),
                 "1.3.132.0.34" => ("ECDSA P-384 (secp384r1)".to_string(), Some(384), curve_oid),
                 "1.3.132.0.35" => ("ECDSA P-521 (secp521r1)".to_string(), Some(521), curve_oid),
@@ -96,6 +97,8 @@ fn classify_spki(spki: &SubjectPublicKeyInfo<'_>) -> (String, Option<u32>, Strin
                 _ => (format!("ECDSA (OID {})", curve_oid), None, curve_oid),
             }
         }
+        // Direct SM2 SPKI OID (GM/T 0006-2012 legacy encoding)
+        "1.2.156.10197.1.301" => ("SM2 (GM/T 0003 sm2p256v1)".to_string(), Some(256), alg_oid),
         // Ed25519 / X25519 / Ed448 / X448
         "1.3.101.112" => ("Ed25519".to_string(), Some(256), alg_oid),
         "1.3.101.110" => ("X25519".to_string(), Some(256), alg_oid),
@@ -131,6 +134,10 @@ fn classify_sig_alg(sig_oid: &str) -> (&'static str, bool) {
         "1.2.840.10045.4.3.3" => ("ecdsa-with-SHA384", false),
         "1.2.840.10045.4.3.4" => ("ecdsa-with-SHA512", false),
         "1.3.101.112" => ("Ed25519", false),
+        "1.2.156.10197.1.501" => ("SM2-with-SM3", false),
+        "1.2.156.10197.1.502" => ("SM2-with-SHA1", true),
+        "1.2.156.10197.1.503" => ("SM2-with-SHA256", false),
+        "1.2.156.10197.1.504" => ("SM2-with-SHA512", false),
         "2.16.840.1.101.3.4.3.17" => ("ML-DSA-44", false),
         "2.16.840.1.101.3.4.3.18" => ("ML-DSA-65", false),
         "2.16.840.1.101.3.4.3.19" => ("ML-DSA-87", false),
@@ -186,17 +193,45 @@ fn evaluate_single_der(
     let not_after = cert.validity().not_after.to_rfc2822().unwrap_or_else(|_| "unknown".to_string());
 
     let is_p256 = key_oid == "1.2.840.10045.3.1.7";
+    let is_sm2 = key_oid == "1.2.156.10197.1.301";
     let is_other_256_ecc = matches!(
         key_oid.as_str(),
         "1.3.132.0.10" | "1.3.101.112" | "1.3.101.110" | "1.3.36.3.3.2.8.1.1.7"
     );
-    let is_256bit_ecc = is_p256 || is_other_256_ecc;
+    let is_256bit_ecc = is_p256 || is_sm2 || is_other_256_ecc;
     let chrome_2027_distrusted = role.is_ca() && is_p256;
 
     let mut findings = Vec::new();
     let target = format!("{} [{}]", if subject.is_empty() { source_name } else { &subject }, role.label());
 
-    if chrome_2027_distrusted {
+    if is_sm2 {
+        findings.push(AuditFinding {
+            rule_id: "LPQC-GM-SM2".to_string(),
+            severity: RiskTier::HighClassical,
+            category: AssetCategory::TlsCertificateChain,
+            title: format!("Chinese National Crypto SM2 256-Bit ECC Certificate ({})", role.label()),
+            target: target.clone(),
+            algorithm: alg_name.clone(),
+            key_bits,
+            oid: Some(key_oid.clone()),
+            location: format!("{}#cert[{}]", source_name, index),
+            line: None,
+            detail: format!(
+                "{} uses Chinese National Cryptography SM2 (OID 1.2.156.10197.1.301, 256-bit elliptic curve, signed with {}). SM2 is NOT subject to Google Chrome's 2027-03-15 WebPKI P-256 CA distrust, but remains a 256-bit classical elliptic curve that requires post-quantum transition planning as China's NGCC (119 candidates, round-1 evaluation expected June 2027) finalizes national PQC standards. Read-only internal CBOM inventory only; does not replace a statutory GB/T 39786 assessment.",
+                role.label(),
+                sig_name
+            ),
+            remediation: "Keep SM2 active where domestic TLCP/GM compliance requires it today, record this certificate in your CBOM, prepare crypto-agile dual-stack gateways for future NGCC PQC standards (round-1 ~2027-06), and audit your international WebPKI certificate chain separately for Chrome's 2027-03-15 P-256 CA cutoff.".to_string(),
+            remediation_commands: vec![
+                "# Inspect SM2 certificate subject, OID, and validity offline".to_string(),
+                "openssl x509 -in sm2_cert.pem -noout -subject -issuer -text | grep -E 'Public Key|SM2|Signature'".to_string(),
+                "# Export CycloneDX 1.7 CBOM for internal migration tracking (non-statutory pre-check)".to_string(),
+                "lichen-pqc --format cyclonedx cert sm2_cert.pem --out cbom_gm.json".to_string(),
+            ],
+            chrome_2027_affected: false,
+            ecc_256_affected: true,
+        });
+    } else if chrome_2027_distrusted {
         findings.push(AuditFinding {
             rule_id: "LPQC-CHROME-2027".to_string(),
             severity: RiskTier::Chrome2027Distrust,
@@ -405,13 +440,18 @@ pub fn audit_cert_or_transcript_text(
                 "Only leaf certificate(s) were present in the input (no Intermediate/Root CA found). Chrome's March 15, 2027 cutoff targets P-256 CA keys — re-run with `openssl s_client -showcerts -connect yourdomain.com:443 -groups X25519MLKEM768 </dev/null` or upload fullchain.pem to verify your CA chain.".to_string(),
             );
         }
-        if parsed_certs.iter().any(|c| c.chrome_2027_distrusted || c.is_256bit_ecc) {
+        if parsed_certs.iter().any(|c| c.chrome_2027_distrusted || (c.is_256bit_ecc && c.key_oid != "1.2.156.10197.1.301")) {
             scripts.push(MigrationScript {
                 title: "Zero-Downtime TLS Certificate Migration (P-384 / RSA-3072 + Hybrid ML-KEM)".to_string(),
                 scope: "TLS / ACME / Web Server".to_string(),
                 compatibility_warning: "P-384 leaf certificates and Let's Encrypt P-384 ECDSA chains are supported by all modern browsers and TLS 1.2/1.3 stacks. Verify legacy IoT clients before disabling RSA fallback.".to_string(),
                 commands: chrome_ca_remediation_commands(),
             });
+        }
+        if parsed_certs.iter().any(|c| c.key_oid == "1.2.156.10197.1.301") {
+            warnings.push(
+                "National Cryptography (SM2/SM3/SM4) read-only inventory notice: this scan provides internal CBOM pre-assessment only, does not manufacture certified commercial crypto modules, and does not replace a statutory GB/T 39786 report by an OSCCA-accredited lab.".to_string(),
+            );
         }
     }
 
@@ -442,13 +482,18 @@ pub fn audit_cert_bytes(
             "Single DER leaf certificate analyzed. Provide the full PEM chain or `openssl s_client -showcerts` output to confirm whether Intermediate/Root CAs use P-256.".to_string(),
         );
     }
-    if info.chrome_2027_distrusted || info.is_256bit_ecc {
+    if info.chrome_2027_distrusted || (info.is_256bit_ecc && info.key_oid != "1.2.156.10197.1.301") {
         scripts.push(MigrationScript {
             title: "Switch Certificate to ECDSA P-384 / RSA-3072".to_string(),
             scope: "TLS / ACME".to_string(),
             compatibility_warning: "Confirm CA intermediate uses P-384 or RSA-3072/4096 before March 15, 2027.".to_string(),
             commands: chrome_ca_remediation_commands(),
         });
+    }
+    if info.key_oid == "1.2.156.10197.1.301" {
+        warnings.push(
+            "National Cryptography (SM2/SM3/SM4) read-only inventory notice: this scan provides internal CBOM pre-assessment only, does not manufacture certified commercial crypto modules, and does not replace a statutory GB/T 39786 report by an OSCCA-accredited lab.".to_string(),
+        );
     }
     Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
 }
@@ -491,7 +536,28 @@ fn parse_openssl_handshake_lines(
 
     if let Some(proto) = protocol {
         let upper = proto.to_ascii_uppercase();
-        if upper.contains("TLSV1.2") || upper.contains("TLSV1.1") || upper.contains("TLSV1.0") || upper == "TLSV1" {
+        if upper.contains("NTLS") || upper.contains("TLCP") {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-GM-TLCP-HANDSHAKE".to_string(),
+                severity: RiskTier::Info,
+                category: AssetCategory::TlsHandshake,
+                title: format!("Chinese National Crypto TLCP/NTLS Protocol Negotiated ({})", proto),
+                target: format!("{} (TLCP/NTLS Handshake)", source_name),
+                algorithm: proto.clone(),
+                key_bits: None,
+                oid: None,
+                location: source_name.to_string(),
+                line: None,
+                detail: format!(
+                    "Endpoint negotiated {} (GM/T 0024 TLCP dual-certificate protocol). Keep compliant with current domestic mandates while logging this endpoint in CBOM for future NGCC PQC-TLCP hybrid standards (round-1 ~2027-06). Internal inventory only; not a statutory GB/T 39786 report.",
+                    proto
+                ),
+                remediation: "Record TLCP gateway in CBOM, maintain separate international TLS 1.3 + X25519MLKEM768 stack for public WebPKI traffic, and track Tongsuo/GmSSL updates once China's NGCC PQC standards publish.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        } else if upper.contains("TLSV1.2") || upper.contains("TLSV1.1") || upper.contains("TLSV1.0") || upper == "TLSV1" {
             findings.push(AuditFinding {
                 rule_id: "LPQC-TLS-VERSION".to_string(),
                 severity: RiskTier::HighClassical,
@@ -537,6 +603,24 @@ fn parse_openssl_handshake_lines(
                 remediation_commands: vec![],
                 chrome_2027_affected: false,
                 ecc_256_affected: false,
+            });
+        } else if upper.contains("SM2") {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-GM-SM2-KEX".to_string(),
+                severity: RiskTier::HighClassical,
+                category: AssetCategory::TlsHandshake,
+                title: format!("TLCP/TLS Handshake Uses SM2 256-Bit Key Exchange ({})", group),
+                target: format!("{} (TLCP/TLS Handshake)", source_name),
+                algorithm: group,
+                key_bits: Some(256),
+                oid: Some("1.2.156.10197.1.301".to_string()),
+                location: source_name.to_string(),
+                line: None,
+                detail: "Handshake negotiated classical 256-bit SM2 elliptic-curve key agreement without post-quantum hybrid KEM. Record in CBOM and track China NGCC post-quantum KEM candidates (round-1 ~June 2027).".to_string(),
+                remediation: "Keep SM2 TLCP active where domestically required, isolate high-confidentiality traffic with crypto-agile gateway layering, and prepare for NGCC PQC hybrid key exchange.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: true,
             });
         } else if upper.contains("X25519") || upper.contains("P-256") || upper.contains("PRIME256V1") || upper.contains("SECP256R1") {
             findings.push(AuditFinding {
