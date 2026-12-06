@@ -84,7 +84,7 @@ async function sendReceiptEmailIfConfigured(env, { holder, licenseKey, payload }
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      from: env.RESEND_FROM_EMAIL || "LichenAgent Billing <billing@lichenagent.com>",
+      from: env.RESEND_FROM_EMAIL || "LichenAgent Billing <kris@lichenagent.com>",
       to: [holder],
       subject: `Your LichenPQC ${payload.tier.toUpperCase()} Offline License Key (${payload.id})`,
       text: [
@@ -113,6 +113,12 @@ export async function handleRequest(request, env, nowSec = Math.floor(Date.now()
       service: "lichen-pqc-license-worker",
       providers: ["creem", "paddle", "stripe"],
       site: env.PUBLIC_SITE_URL || "https://lichenagent.com/pqc/",
+      signing_key_configured: Boolean(env.ED25519_PRIVATE_KEY_HEX),
+      configured_providers: {
+        creem: Boolean(env.CREEM_WEBHOOK_SECRET),
+        paddle: Boolean(env.PADDLE_WEBHOOK_SECRET),
+        stripe: Boolean(env.STRIPE_WEBHOOK_SECRET),
+      },
     });
   }
 
@@ -154,6 +160,9 @@ export async function handleRequest(request, env, nowSec = Math.floor(Date.now()
   }
   if (!order.orderId || !order.holder) {
     return jsonResponse({ ok: false, error: "Missing orderId or customer email in webhook payload" }, 400);
+  }
+  if (!env.ED25519_PRIVATE_KEY_HEX) {
+    return jsonResponse({ ok: false, error: "Signing key secret not configured" }, 503);
   }
 
   const { license_key, payload } = await signLpqcLicense({
