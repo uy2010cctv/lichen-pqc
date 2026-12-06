@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact: lichen-pqc-macos-arm64
           - os: ubuntu-latest
@@ -66,8 +66,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-      - run: wasm-pack build --target web --release crates/lichen-pqc-wasm --out-dir ../../packages/ui-core/wasm
+      - run: cargo install --locked wasm-bindgen-cli --version 0.2.129
+      - run: cargo build --release --target wasm32-unknown-unknown -p lichen-pqc-wasm
+      - run: mkdir -p packages/ui-core/wasm && wasm-bindgen --target web --no-typescript --out-dir packages/ui-core/wasm target/wasm32-unknown-unknown/release/lichen_pqc_wasm.wasm
       - run: node apps/extension/build.mjs
       - run: node apps/extension/verify_zero_network.mjs
       - uses: actions/upload-artifact@v4
@@ -77,7 +78,7 @@ jobs:
 
   build-macos-desktop:
     needs: verify
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       APPLE_TEAM_ID: TJ5667NFTF
     steps:
