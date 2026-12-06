@@ -14,4 +14,4 @@ MAX_WEBHOOK_AGE_SECONDS = "300"
 # - PADDLE_WEBHOOK_SECRET
 # - STRIPE_WEBHOOK_SECRET
 # - RESEND_API_KEY (optional, sends license receipt email)
-# - RESEND_FROM_EMAIL (e.g. "LichenAgent Billing <billing@lichenagent.com>")
+# - RESEND_FROM_EMAIL (e.g. "LichenAgent Billing <kris@lichenagent.com>")
