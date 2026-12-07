@@ -75,21 +75,22 @@ jobs = [
                 "__type": "devto",
                 "title": "Auditing Chrome's March 15, 2027 ECDSA P-256 CA Cutoff and OpenSSH P-384 Migration Offline",
                 "canonical": "https://lichenagent.com/pqc/",
-                "main_image": "",
                 "tags": [
-                    {"value": "security", "label": "security"},
-                    {"value": "devops", "label": "devops"},
-                    {"value": "rust", "label": "rust"},
-                    {"value": "openssl", "label": "openssl"},
+                    {"value": 56, "label": "security"},
+                    {"value": 168, "label": "devops"},
+                    {"value": 740, "label": "rust"},
+                    {"value": 228, "label": "opensource"},
                 ],
             },
         }],
     }),
 ]
 
-for label, payload in jobs:
+for idx, (label, payload) in enumerate(jobs, 1):
     print(f"--- Scheduling {label} ---")
-    p = subprocess.run(["postiz-safe", "posts:create", "--json", json.dumps(payload, ensure_ascii=False)], capture_output=True, text=True)
+    jfile = rdir / f"job_{idx}.json"
+    jfile.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    p = subprocess.run(["postiz-safe", "posts:create", "--json", str(jfile)], capture_output=True, text=True)
     print(p.stdout.strip())
     if p.returncode != 0:
         print("ERR:", p.stderr.strip(), file=sys.stderr)
