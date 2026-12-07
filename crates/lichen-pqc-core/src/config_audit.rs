@@ -153,6 +153,35 @@ pub fn audit_config_text(
             });
         }
 
+        // 3b. Hardcoded Google Trust Services GTS Root R4 / GlobalSign ECC R4 pinning in ACME/K8s/Caddy configs
+        if lower.contains("gts root r4")
+            || lower.contains("gtsr4")
+            || lower.contains("globalsign ecc root ca - r4")
+            || ((lower.contains("preferred-chain") || lower.contains("preferred_chain") || lower.contains("preferredchain"))
+                && (lower.contains("we1") || lower.contains("we2") || lower.contains("r4")))
+        {
+            findings.push(AuditFinding {
+                rule_id: "LPQC-CFG-GTS-R4-PIN".to_string(),
+                severity: RiskTier::HighClassical,
+                category: AssetCategory::AcmeConfig,
+                title: "ACME / TLS Config Pins Deprecated Google Trust Services GTS Root R4 Chain".to_string(),
+                target: trimmed.to_string(),
+                algorithm: "GTS Root R4 / WE1–WE5 Chain Pin".to_string(),
+                key_bits: None,
+                oid: None,
+                location: source_name.to_string(),
+                line: Some(line_no),
+                detail: "Configuration explicitly pins Google Trust Services GTS Root R4 (GTSR4) or its ECDSA intermediate hierarchy. In Dec 2026 GTS suspended ECDSA P-256 intermediate issuance (WE1/WE2), discouraged GTS Root R4 chains, and shifted default ACME issuance to RSA under GTS Root R1.".to_string(),
+                remediation: "Remove the GTS Root R4 pin and reissue with --preferred-chain \"GTS Root R1\" (RSA-3072) or switch ACME CA to Let's Encrypt ECDSA P-384.".to_string(),
+                remediation_commands: vec![
+                    "certbot certonly --server https://dv.acme-v02.api.pki.goog/directory --key-type rsa --rsa-key-size 3072 --preferred-chain \"GTS Root R1\" -d yourdomain.com".to_string(),
+                    "acme.sh --issue -d yourdomain.com --server google --keylength 3072 --preferred-chain \"GTS Root R1\"".to_string(),
+                ],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+
         // 4. Go toolchain version check (Go < 1.24 lacks stdlib crypto/mlkem & default TLS 1.3 X25519MLKEM768)
         if lower_name.ends_with("go.mod") && lower.starts_with("go ") {
             if let Some((maj, min)) = parse_minor_version(&lower, "go ") {
@@ -422,5 +451,20 @@ server {
         let docker = "RUN apt-get install -y openssl=3.0.13\n";
         let b4 = audit_config_text(docker, "Dockerfile", 1_796_428_800).unwrap();
         assert_eq!(b4.summary.high_classical, 1);
+    }
+
+    #[test]
+    fn detects_pinned_gts_root_r4_in_acme_and_k8s_configs() {
+        let certbot_gts = "server = https://dv.acme-v02.api.pki.goog/directory\npreferred_chain = GTS Root R4\n";
+        let b1 = audit_config_text(certbot_gts, "renewal.conf", 1_796_428_800).unwrap();
+        assert!(b1.findings.iter().any(|f| f.rule_id == "LPQC-CFG-GTS-R4-PIN" && f.remediation.contains("GTS Root R1")));
+
+        let k8s_gts = "spec:\n  acme:\n    preferredChain: \"GTS Root R4\"\n";
+        let b2 = audit_config_text(k8s_gts, "cluster-issuer.yaml", 1_796_428_800).unwrap();
+        assert!(b2.findings.iter().any(|f| f.rule_id == "LPQC-CFG-GTS-R4-PIN"));
+
+        let clean_r1 = "preferred_chain = GTS Root R1\n";
+        let b3 = audit_config_text(clean_r1, "renewal.conf", 1_796_428_800).unwrap();
+        assert!(!b3.findings.iter().any(|f| f.rule_id == "LPQC-CFG-GTS-R4-PIN"));
     }
 }

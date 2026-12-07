@@ -22,7 +22,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: uy2010cctv/lichen-pqc@v1.1.0
+      - uses: uy2010cctv/lichen-pqc@v1.2.0
         with:
           mode: scan
           target: .
@@ -37,7 +37,7 @@ jobs:
 
 ## Policy Baseline (2026-12-06)
 
-1. **Chrome March 15, 2027 P-256 CA Distrust (`LPQC-CHROME-2027`)**: Inspects the complete certificate chain (Leaf -> Intermediate CA -> Root CA) and flags any WebPKI CA key using ECDSA P-256 (`secp256r1`) with exact remaining days and Certbot/acme.sh/Caddy P-384 / RSA-3072 replacement commands.
+1. **Chrome March 15, 2027 P-256 CA Distrust & Google Trust Services GTS Root R4 -> R1 (`LPQC-CHROME-2027`, `LPQC-GTS-R4-CHAIN`, `LPQC-CFG-GTS-R4-PIN`)**: Inspects the complete certificate chain (Leaf -> Intermediate CA -> Root CA) because Chrome's cutoff targets CA keys, not leaf keys. Flags any WebPKI CA key using ECDSA P-256 (`secp256r1`) and specifically recognizes Google Trust Services `GTS Root R4` / `WE1`–`WE5` hierarchies and pinned ACME/K8s `GTS Root R4` configs, outputting exact `GTS Root R1` (RSA-3072) or Let's Encrypt P-384 migration commands.
 2. **256-Bit Elliptic Curve Priority Rotation (`LPQC-ECC-256`, `LPQC-SSH-256`, `LPQC-PGP-256`)**: Audits `P-256`, `Ed25519`, `X25519`, `Curve25519`, and `secp256k1` across TLS certificates, OpenSSH keys, `authorized_keys`, `sshd_config`, ASCII-armored OpenPGP packets, and `gpg -k --with-colons`, producing non-breaking dual-key rotation commands so Git and remote SSH logins stay intact.
 3. **Chinese National Cryptography Read-Only Inventory (`LPQC-GM-SM2`, `LPQC-GM-TLCP-CFG`, `LPQC-GM-SM4-SM3`, `LPQC-GM-RUNTIME`)**: Recognizes SM2 certificates (OID `1.2.156.10197.1.301` & `SM2-with-SM3` `1.2.156.10197.1.501`), TLCP/NTLS dual-certificate configs, SM4/SM3 suites, and Tongsuo/BabaSSL/GmSSL runtimes without falsely triggering Chrome WebPKI blockers. Scope note: read-only internal CBOM inventory only; does not replace statutory GB/T 39786 reports by OSCCA-accredited testing labs.
 4. **CNSA 1.0 Transition Buffer & NIST PQC Readiness**: Treats `ECDSA P-384/P-521` and `RSA-3072/4096` as valid interim transition buffers while verifying `ML-KEM`, `ML-DSA`, `SLH-DSA`, `X25519MLKEM768`, and OpenSSH `mldsa87-p384`.

@@ -1,24 +1,23 @@
 # Bluesky Post (<= 300 chars, 0 emoji)
 
-Chrome stops trusting ECDSA P-256 CA chains on March 15, 2027, and OpenSSH switched default keys to ECDSA NISTP384.
+Chrome's Mar 15, 2027 P-256 cutoff targets intermediate CAs, not leaf keys. In our 74-domain probe, 11 of 12 flagged chains routed via GTS WE1/WE2 under GTS Root R4.
 
-Built LichenPQC: 100% offline Rust + 172 KiB Wasm auditor for TLS chains, SSH/PGP keys, and CycloneDX 1.7 CBOM. Zero fetch, connect-src 'none'.
-
+LichenPQC v1.2.0 adds GTS Root R4 -> R1 rules, zero-network Wasm, SM2/TLCP & GitHub Action:
 https://lichenagent.com/pqc/
 
 ---
 
 # Telegram Post (0 emoji)
 
-LichenPQC v1.0.0 is live (macOS arm64 785 KB / Linux x64 1.0 MB / Windows x64 885 KB + 172.1 KiB gzipped zero-fetch Wasm + Chrome/Edge/Firefox MV3 bundles).
+LichenPQC v1.2.0 is out (single-file Rust CLI + zero-network Wasm + MV3 extensions + GitHub Action + 74-domain benchmark).
 
-What it checks offline:
-- Chrome March 15, 2027 ECDSA P-256 Root/Intermediate CA distrust cutoff (CI exit code 2 via --fail-on-chrome-2027)
-- OpenSSH Dec 5, 2026 ECDSA NISTP384 default & composite mldsa87-p384 + non-breaking dual-key ~/.ssh/config migration
-- RFC 4880/9580 OpenPGP 256-bit curves, Nginx/Caddy/Certbot/K8s cert-manager configs, CycloneDX 1.7 CBOM + SARIF 2.1.0
+What's new and verified (2026-12-06/07):
+- Anthropic & OpenAI's Dec 5 joint statement accelerated internal PQC migration to H1 2027 (NIST ML-KEM/ML-DSA remain unaffected).
+- Chrome's March 15, 2027 P-256 cutoff targets intermediate/root CA keys, not leaf keys. In our 74-domain live audit, 11 of 12 flagged chains routed through Google Trust Services WE1/WE2 under GTS Root R4 (plus github.com on Sectigo E36); global ML-KEM adoption hit 88.9% vs 10.0% across 20 China domains.
+- v1.2.0 adds dedicated GTS Root R4 -> GTS Root R1 detection (LPQC-GTS-R4-CHAIN & LPQC-CFG-GTS-R4-PIN) alongside OpenSSH P-384/mldsa87-p384 dual-key migration, read-only GM SM2/TLCP inventory, CycloneDX 1.7 CBOM, and SARIF 2.1.0.
 
-Explicit boundary: leaf-only certs cannot prove CA chain compliance, and browser extensions cannot wipe OS clipboard history — use the air-gapped CLI on sensitive hosts.
+Explicit boundary: single-vantage benchmark snapshot; browser extensions cannot wipe OS clipboard history — use the air-gapped CLI on sensitive hosts.
 
-Offline Wasm app: https://lichenagent.com/pqc/app/
-Docs & pricing ($0 Free / $19 Pro / $49 Team one-time): https://lichenagent.com/pqc/
-Binaries & SHA256SUMS: https://github.com/uy2010cctv/lichen-pqc/releases/tag/v1.0.0
+74-Domain Benchmark: https://lichenagent.com/pqc/benchmark/
+Zero-Network Offline Wasm App: https://lichenagent.com/pqc/app/
+Docs & v1.2.0 Binaries / GitHub Action: https://lichenagent.com/pqc/

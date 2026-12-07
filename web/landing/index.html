@@ -42,6 +42,7 @@
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="./app/index.html" data-i18n="cta_primary">Open Free Offline Web App (Wasm)</a>
+        <a class="btn" href="./benchmark/">74-Domain Live Benchmark</a>
         <a class="btn" href="https://github.com/uy2010cctv/lichen-pqc/releases/latest" target="_blank" rel="noopener">Download Latest Binaries (CLI / macOS / Extensions)</a>
         <a class="btn" href="#pricing" data-i18n="cta_secondary">Get Lifetime Pro ($19) or Team ($49)</a>
       </div>
@@ -102,8 +103,8 @@
       <div class="grid-2">
         <div class="card">
           <span class="tag tag-red">CHROME 2027-03-15 BLOCKER</span>
-          <h3>ECDSA P-256 Root / Intermediate CA Keys</h3>
-          <p>Google Chrome announced on Dec 3, 2026 that it will distrust TLS certificate chains containing ECDSA P-256 CA keys starting March 15, 2027. LichenPQC parses every certificate in your chain, distinguishes CA keys from leaf keys, and outputs Certbot / acme.sh / Caddy P-384 switch commands.</p>
+          <h3>ECDSA P-256 CA Keys &amp; GTS Root R4 -&gt; R1</h3>
+          <p>Google Chrome distrusts TLS chains containing ECDSA P-256 Root or Intermediate CA keys (not leaf keys) starting March 15, 2027. LichenPQC separates CA keys from leaf keys, flags Google Trust Services <code>GTS Root R4</code> / <code>WE1</code>–<code>WE5</code> chains and pinned ACME configs, and outputs exact <code>GTS Root R1</code> or Let's Encrypt P-384 migration commands.</p>
         </div>
         <div class="card">
           <span class="tag tag-red">PRIORITY 1 · 256-BIT ECC</span>
@@ -122,7 +123,7 @@
         </div>
       </div>
       <div class="evidence-box">
-        <strong>Factual boundary (verified 2026-12-05):</strong> Mozilla cryptography engineers attributed the urgency to a substantial advance in <em>classical</em> cryptanalysis rather than a practical quantum computer break. NIST confirmed ML-KEM and ML-DSA remain secure, and OpenAI researchers publicly denied the December 4 <code>P = BQP</code> rumor. LichenPQC is engineered for calm, methodical 100-day infrastructure migration rather than panic.
+        <strong>Factual boundary (verified 2026-12-06):</strong> In their December 5, 2026 joint statement, Anthropic and OpenAI confirmed independent mathematical findings in classical cryptography during frontier model testing and accelerated their internal PQC migration to H1 2027, while emphasizing no immediate public threat exists and NIST ML-KEM/ML-DSA standards remain unaffected. Mozilla cited classical cryptanalysis advances and OpenAI researchers denied the Dec 4 <code>P = BQP</code> rumor. LichenPQC is engineered for calm, methodical 100-day infrastructure migration rather than panic. See our <a href="./benchmark/">74-domain live benchmark</a>.
       </div>
     </div>
   </section>

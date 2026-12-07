@@ -1,5 +1,5 @@
 name: "LichenPQC — Chrome 2027 P-256 CA, 256-Bit ECC & CBOM Auditor"
-description: "Offline Rust auditor for Chrome 2027 P-256 CA distrust, 256-bit ECC/SSH/PGP, GM SM2/TLCP, CycloneDX 1.7 & SARIF."
+description: "Offline Rust auditor for Chrome 2027 P-256 CA & GTS R4->R1, 256-bit ECC/SSH/PGP, SM2/TLCP, CycloneDX 1.7 & SARIF."
 author: "LichenAgent"
 branding:
   icon: "shield"
@@ -15,9 +15,9 @@ inputs:
     required: false
     default: "."
   version:
-    description: "LichenPQC release tag to download (e.g. v1.1.0)"
+    description: "LichenPQC release tag to download (e.g. v1.2.0)"
     required: false
-    default: "v1.1.0"
+    default: "v1.2.0"
   fail-on-chrome-2027:
     description: "Fail workflow (exit 2) when any CA chain hits Chrome 2027-03-15 ECDSA P-256 distrust"
     required: false

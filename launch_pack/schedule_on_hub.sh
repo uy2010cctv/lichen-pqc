@@ -73,7 +73,7 @@ jobs = [
             "value": [{"content": devto_body, "image": []}],
             "settings": {
                 "__type": "devto",
-                "title": "Auditing Chrome's March 15, 2027 ECDSA P-256 CA Cutoff and OpenSSH P-384 Migration Offline",
+                "title": "Chrome's March 15, 2027 P-256 Cutoff Targets Intermediate CAs (Not Leaf Keys): 74-Domain Audit & GTS Root R4 to R1 Migration",
                 "canonical": "https://lichenagent.com/pqc/",
                 "tags": [
                     {"value": 56, "label": "security"},

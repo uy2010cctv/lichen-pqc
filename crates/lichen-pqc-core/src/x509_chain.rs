@@ -158,6 +158,102 @@ fn chrome_ca_remediation_commands() -> Vec<String> {
     ]
 }
 
+fn gts_r1_migration_commands() -> Vec<String> {
+    vec![
+        "# 1. Remove any pinned 'GTS Root R4' preferred-chain or pinned WE1/WE2/GlobalSign ECC R4 intermediates".to_string(),
+        "# 2. Certbot (Google Trust Services ACME): reissue RSA-3072 chaining to GTS Root R1".to_string(),
+        "certbot certonly --server https://dv.acme-v02.api.pki.goog/directory --key-type rsa --rsa-key-size 3072 --preferred-chain \"GTS Root R1\" -d yourdomain.com".to_string(),
+        "# 3. acme.sh (Google Trust Services ACME): reissue RSA-3072 chaining to GTS Root R1".to_string(),
+        "acme.sh --issue -d yourdomain.com --server google --keylength 3072 --preferred-chain \"GTS Root R1\"".to_string(),
+        "# 4. Alternative ACME CA: switch to Let's Encrypt ECDSA P-384 (CNSA 1.0 buffer)".to_string(),
+        "certbot certonly --key-type ecdsa --elliptic-curve secp384r1 --server https://acme-v02.api.letsencrypt.org/directory -d yourdomain.com".to_string(),
+        "# 5. Verify chain routes to GTS Root R1 (RSA) or P-384 CA with zero P-256 CA blockers".to_string(),
+        "openssl s_client -showcerts -connect yourdomain.com:443 -groups X25519MLKEM768 </dev/null | lichen-pqc --fail-on-chrome-2027 cert -".to_string(),
+    ]
+}
+
+fn is_gts_we_intermediate(subject: &str) -> bool {
+    let lower = subject.to_ascii_lowercase();
+    lower.contains("google trust services")
+        && (lower.contains("cn=we1")
+            || lower.contains("cn=we2")
+            || lower.contains("cn=we3")
+            || lower.contains("cn=we4")
+            || lower.contains("cn=we5"))
+}
+
+fn is_gts_root_r4_cert(subject: &str, issuer: &str) -> bool {
+    let s = subject.to_ascii_lowercase();
+    let i = issuer.to_ascii_lowercase();
+    s.contains("gts root r4")
+        || s.contains("gtsr4")
+        || i.contains("gts root r4")
+        || i.contains("gtsr4")
+        || (s.contains("google trust services") && i.contains("globalsign ecc root ca - r4"))
+}
+
+fn make_gts_r4_finding(
+    cert: &ParsedCertInfo,
+    source_name: &str,
+    has_we_p256: bool,
+) -> AuditFinding {
+    let target = format!(
+        "{} [{}]",
+        if cert.subject.is_empty() { source_name } else { &cert.subject },
+        cert.role.label()
+    );
+    let detail = if has_we_p256 {
+        "Chain routes through Google Trust Services GTS Root R4 / WE1–WE5 ECDSA P-256 intermediate hierarchy. Although GTS Root R4 itself uses ECDSA P-384, Google Trust Services halted ECDSA P-256 intermediate issuance in Dec 2026, discouraged GTS Root R4 / GlobalSign ECC R4 chains, and switched default ACME issuance to RSA chained to GTS Root R1 (WR1/WR2). Managed edge providers (Cloudflare Universal SSL, Google Cloud) will rotate before 2027-03-15, whereas self-managed ACME pipelines or pinned intermediates require explicit migration to GTS Root R1 or Let's Encrypt P-384.".to_string()
+    } else {
+        "Certificate references Google Trust Services GTS Root R4 (GTSR4). While GTS Root R4 itself uses ECDSA P-384, Google Trust Services discouraged GTSR4 chains in Dec 2026 and shifted default TLS issuance to RSA chained to GTS Root R1 (RSA-4096). Unpin GTS Root R4 in ACME/trust configs and migrate to GTS Root R1 (or Let's Encrypt P-384) to avoid renewal failures.".to_string()
+    };
+
+    AuditFinding {
+        rule_id: "LPQC-GTS-R4-CHAIN".to_string(),
+        severity: RiskTier::HighClassical,
+        category: AssetCategory::TlsCertificateChain,
+        title: "Google Trust Services GTS Root R4 Chain Detected — Migrate to GTS Root R1".to_string(),
+        target,
+        algorithm: cert.algorithm.clone(),
+        key_bits: cert.key_bits,
+        oid: Some(cert.key_oid.clone()),
+        location: format!("{}#cert[{}]", source_name, cert.index),
+        line: None,
+        detail,
+        remediation: "Remove any pinned GTS Root R4 / WE1 / WE2 / GlobalSign ECC Root CA - R4 settings. For Google Trust Services ACME, switch to RSA-3072 with --preferred-chain \"GTS Root R1\"; or switch ACME CA to Let's Encrypt ECDSA P-384. If served via Cloudflare Universal SSL or Google Cloud managed certs, verify you do not pin intermediates in origin/mTLS clients.".to_string(),
+        remediation_commands: gts_r1_migration_commands(),
+        chrome_2027_affected: false,
+        ecc_256_affected: false,
+    }
+}
+
+fn append_gts_r4_advisory(
+    parsed_certs: &[ParsedCertInfo],
+    source_name: &str,
+    findings: &mut Vec<AuditFinding>,
+    scripts: &mut Vec<MigrationScript>,
+) {
+    let gts_r4_cert = parsed_certs
+        .iter()
+        .find(|c| c.role.is_ca() && is_gts_root_r4_cert(&c.subject, &c.issuer));
+    let gts_we_cert = parsed_certs
+        .iter()
+        .find(|c| c.role.is_ca() && is_gts_we_intermediate(&c.subject));
+
+    if let Some(anchor) = gts_r4_cert.or(gts_we_cert) {
+        let has_we_p256 = parsed_certs
+            .iter()
+            .any(|c| c.chrome_2027_distrusted && is_gts_we_intermediate(&c.subject));
+        findings.push(make_gts_r4_finding(anchor, source_name, has_we_p256));
+        scripts.push(MigrationScript {
+            title: "Google Trust Services: Migrate GTS Root R4 / WE1–WE5 to GTS Root R1 (or Let's Encrypt P-384)".to_string(),
+            scope: "TLS / Google Trust Services ACME / Cloudflare / GCP".to_string(),
+            compatibility_warning: "GTS Root R1 (RSA-4096) and WR1/WR2 intermediates are unaffected by Chrome's March 15, 2027 P-256 CA distrust. Do not pin intermediate certificates (WE1/WR1) in clients or mobile apps so future CA rotations succeed cleanly.".to_string(),
+            commands: gts_r1_migration_commands(),
+        });
+    }
+}
+
 fn evaluate_single_der(
     der: &[u8],
     index: usize,
@@ -232,6 +328,18 @@ fn evaluate_single_der(
             ecc_256_affected: true,
         });
     } else if chrome_2027_distrusted {
+        let is_gts_we = is_gts_we_intermediate(&subject);
+        let (remediation, remediation_commands) = if is_gts_we {
+            (
+                "Google Trust Services halted ECDSA P-256 intermediate issuance (WE1/WE2 under GTS Root R4) in Dec 2026 and shifted defaults to RSA under GTS Root R1. For self-managed GTS ACME, unpin GTS Root R4 and reissue RSA-3072 with --preferred-chain \"GTS Root R1\" (or switch to Let's Encrypt ECDSA P-384). For Cloudflare/GCP managed certs, confirm no intermediate pinning exists in clients.".to_string(),
+                gts_r1_migration_commands(),
+            )
+        } else {
+            (
+                "Reissue your server certificate from a CA chain using ECDSA P-384 (such as Let's Encrypt ECDSA roots/intermediates) or RSA-3072/4096 (such as Google Trust Services GTS Root R1) before March 15, 2027, and plan for Let's Encrypt ML-DSA Merkle Tree Certificates (targeting Feb 2027).".to_string(),
+                chrome_ca_remediation_commands(),
+            )
+        };
         findings.push(AuditFinding {
             rule_id: "LPQC-CHROME-2027".to_string(),
             severity: RiskTier::Chrome2027Distrust,
@@ -244,12 +352,12 @@ fn evaluate_single_der(
             location: format!("{}#cert[{}]", source_name, index),
             line: None,
             detail: format!(
-                "{} uses ECDSA P-256 (secp256r1). Google Chrome announced it will stop trusting certificate chains containing ECDSA P-256 Root or Intermediate CA keys on {}, showing a full-page interstitial warning to visitors.",
+                "{} uses ECDSA P-256 (secp256r1). Google Chrome announced it will stop trusting certificate chains containing ECDSA P-256 Root or Intermediate CA keys on {} (this applies to CA keys, not leaf keys), showing a full-page interstitial warning to visitors.",
                 role.label(),
                 CHROME_2027_CUTOFF_DATE
             ),
-            remediation: "Reissue your server certificate from a CA chain using ECDSA P-384 (such as Let's Encrypt ECDSA roots/intermediates) or RSA-3072/4096 before March 15, 2027, and plan for Let's Encrypt ML-DSA Merkle Tree Certificates (targeting Feb 2027).".to_string(),
-            remediation_commands: chrome_ca_remediation_commands(),
+            remediation,
+            remediation_commands,
             chrome_2027_affected: true,
             ecc_256_affected: true,
         });
@@ -453,6 +561,7 @@ pub fn audit_cert_or_transcript_text(
                 "National Cryptography (SM2/SM3/SM4) read-only inventory notice: this scan provides internal CBOM pre-assessment only, does not manufacture certified commercial crypto modules, and does not replace a statutory GB/T 39786 report by an OSCCA-accredited lab.".to_string(),
             );
         }
+        append_gts_r4_advisory(&parsed_certs, source_name, &mut findings, &mut scripts);
     }
 
     Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
@@ -473,7 +582,7 @@ pub fn audit_cert_bytes(
         }
     }
 
-    let (info, findings) = evaluate_single_der(&owned, 0, source_name)
+    let (info, mut findings) = evaluate_single_der(&owned, 0, source_name)
         .map_err(CertAuditError::ParseFailed)?;
     let mut warnings = Vec::new();
     let mut scripts = Vec::new();
@@ -495,6 +604,7 @@ pub fn audit_cert_bytes(
             "National Cryptography (SM2/SM3/SM4) read-only inventory notice: this scan provides internal CBOM pre-assessment only, does not manufacture certified commercial crypto modules, and does not replace a statutory GB/T 39786 report by an OSCCA-accredited lab.".to_string(),
         );
     }
+    append_gts_r4_advisory(std::slice::from_ref(&info), source_name, &mut findings, &mut scripts);
     Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
 }
 
@@ -783,5 +893,59 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, CertAuditError::KeyGuard(_)));
+    }
+
+    #[test]
+    fn detects_gts_root_r4_with_we1_p256_intermediate_and_suggests_gts_r1() {
+        let mut r4_params = CertificateParams::default();
+        r4_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        r4_params.distinguished_name.push(DnType::OrganizationName, "Google Trust Services LLC");
+        r4_params.distinguished_name.push(DnType::CommonName, "GTS Root R4");
+        let r4_key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let r4_cert = r4_params.self_signed(&r4_key).unwrap();
+
+        let mut we1_params = CertificateParams::default();
+        we1_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        we1_params.distinguished_name.push(DnType::OrganizationName, "Google Trust Services");
+        we1_params.distinguished_name.push(DnType::CommonName, "WE1");
+        let we1_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let we1_cert = we1_params.signed_by(&we1_key, &r4_cert, &r4_key).unwrap();
+
+        let mut leaf_params = CertificateParams::new(vec!["app.example.com".to_string()]).unwrap();
+        leaf_params.is_ca = IsCa::NoCa;
+        leaf_params.distinguished_name.push(DnType::CommonName, "app.example.com");
+        let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let leaf_cert = leaf_params.signed_by(&leaf_key, &we1_cert, &we1_key).unwrap();
+
+        let pem = format!("{}\n{}\n{}", leaf_cert.pem(), we1_cert.pem(), r4_cert.pem());
+        let bundle = audit_cert_or_transcript_text(&pem, "gts_chain.pem", 1_796_428_800).unwrap();
+        assert_eq!(bundle.summary.chrome_2027_blockers, 1);
+        assert!(bundle.findings.iter().any(|f| f.rule_id == "LPQC-CHROME-2027"));
+        assert!(bundle.findings.iter().any(|f| f.rule_id == "LPQC-GTS-R4-CHAIN"));
+        assert!(bundle.migration_scripts.iter().any(|s| s.title.contains("GTS Root R1") && s.commands.iter().any(|c| c.contains("GTS Root R1"))));
+    }
+
+    #[test]
+    fn detects_standalone_gts_root_r4_without_false_chrome_blocker_and_ignores_gts_root_r1() {
+        let mut r4_params = CertificateParams::default();
+        r4_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        r4_params.distinguished_name.push(DnType::OrganizationName, "Google Trust Services LLC");
+        r4_params.distinguished_name.push(DnType::CommonName, "GTS Root R4");
+        let r4_key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let r4_cert = r4_params.self_signed(&r4_key).unwrap();
+
+        let b_r4 = audit_cert_or_transcript_text(&r4_cert.pem(), "gtsr4.pem", 1_796_428_800).unwrap();
+        assert_eq!(b_r4.summary.chrome_2027_blockers, 0);
+        assert!(b_r4.findings.iter().any(|f| f.rule_id == "LPQC-GTS-R4-CHAIN"));
+
+        let mut r1_params = CertificateParams::default();
+        r1_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        r1_params.distinguished_name.push(DnType::OrganizationName, "Google Trust Services LLC");
+        r1_params.distinguished_name.push(DnType::CommonName, "GTS Root R1");
+        let r1_key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let r1_cert = r1_params.self_signed(&r1_key).unwrap();
+
+        let b_r1 = audit_cert_or_transcript_text(&r1_cert.pem(), "gtsr1.pem", 1_796_428_800).unwrap();
+        assert!(!b_r1.findings.iter().any(|f| f.rule_id == "LPQC-GTS-R4-CHAIN"));
     }
 }
