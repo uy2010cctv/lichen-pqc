@@ -97,6 +97,10 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           npm ci
+          if [[ -z "${APPLE_CERTIFICATE:-}" || -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+            echo "Apple signing secrets not configured; building unsigned macOS arm64 bundle."
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          fi
           npx tauri build --target aarch64-apple-darwin --bundles app,dmg
       - uses: actions/upload-artifact@v4
         with:
