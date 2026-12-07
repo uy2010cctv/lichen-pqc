@@ -1,5 +1,5 @@
 name: "LichenPQC — Chrome 2027 P-256 CA, 256-Bit ECC & CBOM Auditor"
-description: "Offline Rust auditor for Chrome 2027-03-15 P-256 CA distrust, 256-bit ECC/SSH/PGP keys, GM SM2/TLCP configs, CycloneDX 1.7 CBOM, and SARIF 2.1.0."
+description: "Offline Rust auditor for Chrome 2027 P-256 CA distrust, 256-bit ECC/SSH/PGP, GM SM2/TLCP, CycloneDX 1.7 & SARIF."
 author: "LichenAgent"
 branding:
   icon: "shield"
