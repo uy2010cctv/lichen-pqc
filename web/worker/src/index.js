@@ -103,7 +103,7 @@ async function sendReceiptEmailIfConfigured(env, { holder, licenseKey, payload }
         "https://lichenagent.com/pqc/app/",
         "",
         "CLI / macOS Desktop / Browser Extension Downloads:",
-        "https://github.com/uy2010cctv/lichen-pqc/releases/tag/v1.0.0",
+        "https://github.com/uy2010cctv/lichen-pqc/releases/latest",
         "",
         "CLI activation:",
         `mkdir -p ~/.config/lichen-pqc && printf '%s\\n' '${licenseKey}' > ~/.config/lichen-pqc/license.key`,
