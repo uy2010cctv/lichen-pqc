@@ -153,12 +153,12 @@
     </div>
   </section>
 
-  <!-- 5. PRICING -->
+  <!-- 5. PRICING & 72-HOUR REMEDIATION -->
   <section id="pricing" class="band">
     <div class="container">
-      <h2 data-i18n="s5_h2">One-time offline license. Zero subscriptions.</h2>
+      <h2 data-i18n="s5_h2">Self-serve offline licenses &amp; fixed-scope 72-hour remediation.</h2>
       <p class="section-sub" data-i18n="s5_sub">
-        Built exclusively for Web2 SREs, DevSecOps engineers, SaaS/API ops teams, and security consultants (zero SaaS seat tax). Pay once, receive a signed Ed25519 <code>LPQC1</code> license token, and activate offline across CLI, GitHub Action, Browser Extension, Web App, and Desktop.
+        Built exclusively for Web2 SREs, DevSecOps engineers, SaaS/API ops teams, and security consultants (zero SaaS seat tax). Start free locally, buy a one-time offline Ed25519 <code>LPQC1</code> license, or hand off your Chrome 2027 P-256 CA chain migration for a fixed 72-hour turnaround.
       </p>
       <div class="grid-3">
         <div class="card pricing-card">
@@ -166,10 +166,10 @@
             <span class="tag tag-moss">EVALUATION</span>
             <h3>Free</h3>
             <div class="price">$0</div>
-            <p>Verify the core engine locally before paying anything.</p>
+            <p>Verify real Chrome 2027 P-256 CA and SSH/PGP defects locally before paying anything.</p>
             <ul class="pricing-list">
-              <li>Single PEM/DER chain &amp; Chrome 2027 check</li>
-              <li>Single SSH / OpenPGP key audit</li>
+              <li>Single PEM/DER chain &amp; Chrome 2027 blocker verdict</li>
+              <li>Single SSH / OpenPGP key &amp; config check</li>
               <li>KeyGuard private-key blocker</li>
               <li>Open-source <code>lichen-pqc-core</code> auditability</li>
             </ul>
@@ -179,7 +179,7 @@
 
         <div class="card pricing-card featured">
           <div>
-            <span class="tag tag-moss">MOST POPULAR · 1 SEAT</span>
+            <span class="tag tag-moss">SELF-SERVE · 1 SEAT</span>
             <h3>Pro Lifetime</h3>
             <div class="price">$19</div>
             <p>One-time purchase for indie engineers, SREs, and site owners.</p>
@@ -187,11 +187,11 @@
               <li>Unlimited batch TLS chains &amp; <code>domains.txt</code> probes</li>
               <li>Full recursive local folder CBOM scan</li>
               <li>Full <code>~/.ssh</code> &amp; GPG non-breaking migration scripts</li>
-              <li>CycloneDX 1.7 + SARIF 2.1.0 + HTML/PDF export</li>
+              <li>Full CycloneDX 1.7 + SARIF 2.1.0 + HTML/PDF export</li>
               <li>One Ed25519 key works on CLI, Extension, Web &amp; Desktop</li>
             </ul>
           </div>
-          <a class="btn btn-primary" href="https://www.creem.io/product/prod_67OyIdQqwBXwPQi0t5Seem" target="_blank" rel="noopener">Get Pro ($19 One-Time)</a>
+          <button class="btn btn-primary lpqc-pick-tier" data-tier="pro_19" type="button">Request Instant Pro Invoice ($19)</button>
         </div>
 
         <div class="card pricing-card">
@@ -207,9 +207,89 @@
               <li>Reusable GitHub Action &amp; SARIF Code Scanning template</li>
             </ul>
           </div>
-          <a class="btn" href="https://www.creem.io/product/prod_1Z1Afqt00jg54GlkLDUs1l" target="_blank" rel="noopener">Get Team ($49 One-Time)</a>
+          <button class="btn lpqc-pick-tier" data-tier="team_49" type="button">Request Team Invoice ($49)</button>
         </div>
       </div>
+
+      <h3 style="margin-top:32px;margin-bottom:10px;font-size:20px;">Done-For-You 72-Hour Engineering Remediation (Fixed Price · Zero Retainer)</h3>
+      <p class="section-sub" style="margin-bottom:16px;font-size:14.5px;">
+        If our scanner already flagged an ECDSA P-256 intermediate CA (GTS Root R4 / WE1 / Sectigo ECC) or weak pairing dependency in production, skip internal trial-and-error and ship verified PRs with a board-ready CycloneDX 1.7 compliance pack in 72 hours.
+      </p>
+      <div class="grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;">
+        <div class="card pricing-card" style="border-color:var(--moss);">
+          <div>
+            <span class="tag tag-moss">72-HOUR TURNAROUND · SINGLE CLUSTER</span>
+            <h3>Chrome 2027 Remediation Sprint</h3>
+            <div class="price">$490 <span style="font-size:14px;font-weight:500;color:var(--muted);">fixed · 50% deposit</span></div>
+            <p>End-to-end migration away from Chrome 2027-03-15 distrusted P-256 intermediate CAs for 1 production cluster (up to 5 domains).</p>
+            <ul class="pricing-list">
+              <li>Live OpenSSL 3.6.5 chain &amp; X25519MLKEM768 baseline with SHA-256 receipts</li>
+              <li>PR-ready Certbot / acme.sh / Cloudflare / K8s cert-manager diff (GTS Root R1 / P-384)</li>
+              <li>Signed CycloneDX 1.7 + SARIF 2.1.0 + executive PDF compliance pack</li>
+              <li>GitHub Action CI gate (<code>--fail-on-chrome-2027</code>) + Team 5-seat <code>LPQC1</code> license included</li>
+            </ul>
+          </div>
+          <button class="btn btn-primary lpqc-pick-tier" data-tier="sprint_490" type="button">Book 72h Remediation Sprint ($490)</button>
+        </div>
+
+        <div class="card pricing-card">
+          <div>
+            <span class="tag tag-amber">ENTERPRISE · UP TO 15 DOMAINS + REPOS</span>
+            <h3>Multi-Domain Migration &amp; Board CBOM Pack</h3>
+            <div class="price">$1,490 <span style="font-size:14px;font-weight:500;color:var(--muted);">fixed · 50% deposit</span></div>
+            <p>Full fleet TLS, SSH/OpenPGP, and dependency CBOM remediation with CI enforcement and 14-day regression verification.</p>
+            <ul class="pricing-list">
+              <li>Up to 15 production domains + Git repositories + OpenSSH NISTP384 staged rotation plan</li>
+              <li>PR patches across ingress, ACME configs, Dockerfiles, and CI workflows</li>
+              <li>Board/auditor-ready CycloneDX 1.7 + SARIF 2.1.0 + full verification log</li>
+              <li>Unlimited internal seats for contracted org + 14-day post-cutover re-audit</li>
+            </ul>
+          </div>
+          <button class="btn lpqc-pick-tier" data-tier="enterprise_1490" type="button">Book Enterprise Pack ($1,490)</button>
+        </div>
+      </div>
+
+      <div id="order-intake" class="card" style="margin-top:22px;background:var(--canvas);">
+        <h3 style="margin-top:0;margin-bottom:6px;font-size:18px;">Instant Commercial Invoice &amp; Order Intake (Zero-Network Form · 2-Hour Response)</h3>
+        <p style="font-size:13.5px;color:var(--muted);margin-top:0;margin-bottom:14px;">
+          Automated card checkout is completing merchant verification, so all licenses and 72-hour remediation sprints settle directly via Commercial Invoice: <strong>US ACH / Fedwire (PingPong / Epay corporate USD account for Xiatree Technology (Shenzhen) Co., Ltd.)</strong>, <strong>International SWIFT T/T</strong>, or <strong>Upwork Direct Contract Escrow</strong>. Zero external requests leave this page — generate your order request below and send to <code>kris@lichenagent.com</code>.
+        </p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+          <div>
+            <label for="lpqc-tier" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;">Package</label>
+            <select id="lpqc-tier" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);">
+              <option value="pro_19">Pro Lifetime — $19 (1 seat, offline LPQC1 key)</option>
+              <option value="team_49">Team / Studio — $49 (5 seats + white-label + CI)</option>
+              <option value="sprint_490" selected>72h Chrome 2027 Remediation Sprint — $490 fixed</option>
+              <option value="enterprise_1490">Enterprise Multi-Domain &amp; Board CBOM Pack — $1,490 fixed</option>
+            </select>
+          </div>
+          <div>
+            <label for="lpqc-pay" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;">Preferred Settlement</label>
+            <select id="lpqc-pay" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);">
+              <option value="US ACH / Fedwire Corporate Invoice (PingPong / Epay USD)">US ACH / Fedwire Corporate Invoice (USD)</option>
+              <option value="Upwork Direct Contract Escrow">Upwork Direct Contract Escrow</option>
+              <option value="PayPal / Card Invoice Link">PayPal / Card Invoice Link</option>
+              <option value="Corporate RMB Wire + VAT Invoice (China Entity)">Corporate RMB Wire + VAT Invoice</option>
+            </select>
+          </div>
+          <div>
+            <label for="lpqc-target" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;">Target Domain(s) or Organization</label>
+            <input id="lpqc-target" type="text" placeholder="e.g. api.example.com / Acme Inc." style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);">
+          </div>
+          <div>
+            <label for="lpqc-email" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;">Work Email (for Invoice / LPQC1 Key)</label>
+            <input id="lpqc-email" type="email" placeholder="security@example.com" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);">
+          </div>
+        </div>
+        <textarea id="lpqc-order-preview" rows="6" readonly style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;"></textarea>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;">
+          <button id="lpqc-copy-btn" class="btn btn-primary" type="button">Copy Order &amp; Invoice Request</button>
+          <a id="lpqc-mailto-btn" class="btn" href="mailto:kris@lichenagent.com">Send via Email (kris@lichenagent.com)</a>
+          <span id="lpqc-copy-status" style="font-size:13px;color:var(--moss);"></span>
+        </div>
+      </div>
+
       <p class="section-sub" style="margin-top:20px;margin-bottom:0;font-size:14px;">
         Operated by <strong>夏树科技（深圳）有限公司</strong> (Xiatree Technology (Shenzhen) Co., Ltd.) · Representative: 方圆 (Kris Fang) · Support &amp; billing: <a href="mailto:kris@lichenagent.com">kris@lichenagent.com</a> · <a href="./terms.html">Terms</a> · <a href="./privacy.html">Privacy</a> · <a href="./refunds.html">14-Day Refund Policy</a>.
       </p>

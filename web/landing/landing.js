@@ -85,3 +85,73 @@ function applyLang(lang) {
 }
 
 btn?.addEventListener("click", () => applyLang(currentLang === "en" ? "zh" : "en"));
+
+(function wireOrderIntake() {
+  const TIERS = {
+    pro_19: "LichenPQC Pro Lifetime ($19 one-time · 1 seat offline LPQC1 key)",
+    team_49: "LichenPQC Team / Studio ($49 one-time · 5 seats + white-label + CI gate)",
+    sprint_490: "72-Hour Chrome 2027 Remediation Sprint ($490 fixed · 1 cluster / up to 5 domains + PR + signed CBOM)",
+    enterprise_1490: "Enterprise Multi-Domain Migration & Board CBOM Pack ($1,490 fixed · up to 15 domains + repos + CI)",
+  };
+  const tierEl = document.getElementById("lpqc-tier");
+  const payEl = document.getElementById("lpqc-pay");
+  const targetEl = document.getElementById("lpqc-target");
+  const emailEl = document.getElementById("lpqc-email");
+  const previewEl = document.getElementById("lpqc-order-preview");
+  const mailtoEl = document.getElementById("lpqc-mailto-btn");
+  const copyBtn = document.getElementById("lpqc-copy-btn");
+  const statusEl = document.getElementById("lpqc-copy-status");
+  if (!tierEl || !previewEl || !mailtoEl) return;
+
+  function refresh() {
+    const tier = TIERS[tierEl.value] || TIERS.sprint_490;
+    const pay = payEl ? payEl.value : "US ACH / Fedwire Corporate Invoice (USD)";
+    const target = (targetEl?.value || "").trim() || "(add target domain or org name)";
+    const email = (emailEl?.value || "").trim() || "(add work email for invoice / LPQC1 key)";
+    const body = [
+      "LichenPQC Commercial Invoice / Order Request",
+      `Package: ${tier}`,
+      `Settlement: ${pay}`,
+      `Target Domain / Org: ${target}`,
+      `Billing / Delivery Email: ${email}`,
+      "Source: https://lichenagent.com/pqc/#order-intake",
+    ].join("\n");
+    previewEl.value = body;
+    mailtoEl.href = `mailto:kris@lichenagent.com?subject=${encodeURIComponent("[LichenPQC Order] " + tier)}&body=${encodeURIComponent(body)}`;
+  }
+
+  [tierEl, payEl, targetEl, emailEl].forEach((el) => {
+    if (!el) return;
+    el.addEventListener("input", refresh);
+    el.addEventListener("change", refresh);
+  });
+
+  document.querySelectorAll(".lpqc-pick-tier").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (b.dataset.tier && TIERS[b.dataset.tier]) {
+        tierEl.value = b.dataset.tier;
+        refresh();
+      }
+      document.getElementById("order-intake")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetEl?.focus();
+    });
+  });
+
+  copyBtn?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(previewEl.value);
+      if (statusEl) statusEl.textContent = "Copied — send to kris@lichenagent.com for a 2-hour invoice & SOW response.";
+    } catch {
+      previewEl.select();
+      document.execCommand("copy");
+      if (statusEl) statusEl.textContent = "Copied to clipboard.";
+    }
+  });
+
+  const params = new URLSearchParams(window.location.search);
+  const preTier = params.get("tier");
+  const preDomain = params.get("domain");
+  if (preTier && TIERS[preTier]) tierEl.value = preTier;
+  if (preDomain && targetEl) targetEl.value = preDomain;
+  refresh();
+})();
