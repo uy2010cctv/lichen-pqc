@@ -73,6 +73,27 @@ function renderBundle(bundle) {
   vbar.textContent = s.overall_verdict;
   vbar.className = "verdict-bar" + (s.chrome_2027_blockers > 0 || s.critical_256_ecc > 0 ? " danger" : "");
 
+  // High-intent contextual upgrade banner whenever a real blocker fires (only shown if no Pro/Team license is active)
+  let ctaBanner = $("blocker-upgrade-banner");
+  if (!ctaBanner && vbar.parentNode) {
+    ctaBanner = document.createElement("div");
+    ctaBanner.id = "blocker-upgrade-banner";
+    ctaBanner.style.cssText = "display:none;margin:10px 0 12px;padding:12px 14px;border:1px solid #1F6B4F;border-left:4px solid #1F6B4F;border-radius:6px;background:#EDF5F1;font-size:13.5px;line-height:1.5;color:#161917;";
+    vbar.parentNode.insertBefore(ctaBanner, vbar.nextSibling);
+  }
+  if (ctaBanner) {
+    const hasBlocker = s.chrome_2027_blockers > 0 || s.critical_256_ecc > 0;
+    if (hasBlocker && !activeLicenseInfo) {
+      ctaBanner.style.display = "block";
+      ctaBanner.innerHTML =
+        `<strong>Production blocker confirmed (${s.chrome_2027_blockers} Chrome 2027 · ${s.critical_256_ecc} Critical ECC):</strong> ` +
+        `Need batch <code>domains.txt</code> CLI + white-label compliance PDF (<a href="../index.html?tier=pro_19#order-intake" style="color:#1F6B4F;font-weight:600;">Pro $19 / Team $49</a>), ` +
+        `or hand off the ACME/Ingress PR migration &amp; signed CycloneDX 1.7 board pack in 72 hours (<a href="../index.html?tier=sprint_490#order-intake" style="color:#1F6B4F;font-weight:600;">$490 fixed sprint</a>).`;
+    } else {
+      ctaBanner.style.display = "none";
+    }
+  }
+
   $("kpi-grid").innerHTML = `
     <div class="kpi"><div class="num" style="color:var(--red)">${s.chrome_2027_blockers}</div><div class="lbl">Chrome 2027 CA</div></div>
     <div class="kpi"><div class="num" style="color:var(--red)">${s.critical_256_ecc}</div><div class="lbl">256-Bit ECC / Broken</div></div>
