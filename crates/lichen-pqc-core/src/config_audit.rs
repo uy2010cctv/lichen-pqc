@@ -30,7 +30,15 @@ pub fn audit_config_text(
     let mut findings = Vec::new();
     let mut warnings = Vec::new();
     let mut saw_gm = false;
+    let mut bn254_hits = 0usize;
+    let mut bls12_hits = 0usize;
     let lower_name = source_name.to_ascii_lowercase();
+    let is_dep_manifest = lower_name.ends_with("cargo.toml")
+        || lower_name.ends_with("package.json")
+        || lower_name.ends_with("requirements.txt")
+        || lower_name.ends_with("pyproject.toml")
+        || lower_name.ends_with(".sol")
+        || lower_name.ends_with(".circom");
 
     for (idx, line) in owned.lines().enumerate() {
         let line_no = idx + 1;
@@ -39,6 +47,79 @@ pub fn audit_config_text(
             continue;
         }
         let lower = trimmed.to_ascii_lowercase();
+
+        // 0. Pairing-curve crypto-agility rules (BN254 classical break, BLS12-381 downgrade — 2026-12-06 advisories)
+        if bn254_hits < 5 && line_refs_bn254(&lower) {
+            bn254_hits += 1;
+            findings.push(AuditFinding {
+                rule_id: "LPQC-PAIRING-BN254".to_string(),
+                severity: RiskTier::Critical256Ecc,
+                category: AssetCategory::RuntimeDependency,
+                title: "Classically Weak BN254 / alt_bn128 Pairing Curve Dependency".to_string(),
+                target: truncate_target(trimmed, 120),
+                algorithm: "BN254 / alt_bn128 (~78-bit classical)".to_string(),
+                key_bits: Some(254),
+                oid: None,
+                location: source_name.to_string(),
+                line: Some(line_no),
+                detail: "Detected BN254 / alt_bn128 pairing-curve reference (~78-bit estimated security). Security advisories on 2026-12-06 flagged BN254 as unsafe against well-resourced classical adversaries and AI-assisted cryptanalysis. Audit any zero-knowledge proof, verifiable credential, or cryptographic verification path relying on BN254.".to_string(),
+                remediation: "Inventory every service and library referencing BN254 in your CycloneDX CBOM and migrate verification paths to hash-based proofs or higher-margin curves.".to_string(),
+                remediation_commands: vec![
+                    "lichen-pqc --format cyclonedx scan . --out cbom_bn254_inventory.json".to_string(),
+                ],
+                chrome_2027_affected: false,
+                ecc_256_affected: true,
+            });
+        }
+
+        if bls12_hits < 5 && line_refs_bls12_381(&lower) {
+            bls12_hits += 1;
+            findings.push(AuditFinding {
+                rule_id: "LPQC-PAIRING-BLS12-381".to_string(),
+                severity: RiskTier::HighClassical,
+                category: AssetCategory::RuntimeDependency,
+                title: "Downgraded BLS12-381 Pairing Curve Dependency (~117–120-bit)".to_string(),
+                target: truncate_target(trimmed, 120),
+                algorithm: "BLS12-381 Pairing Curve".to_string(),
+                key_bits: Some(381),
+                oid: None,
+                location: source_name.to_string(),
+                line: Some(line_no),
+                detail: "Detected BLS12-381 pairing-curve dependency. Effective classical security estimates were revised down to ~117–120 bits (flagged on 2026-12-06 as no longer comfortably safe alongside long-term Shor vulnerability).".to_string(),
+                remediation: "Record BLS12-381 usage in CBOM and plan crypto-agile migration toward NIST FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or hash-based schemes.".to_string(),
+                remediation_commands: vec![],
+                chrome_2027_affected: false,
+                ecc_256_affected: false,
+            });
+        }
+
+        if is_dep_manifest {
+            // Only evaluate dependency/runtime rules on package manifests and circuit files to avoid server-config noise.
+            if lower.contains("openssl") {
+                if let Some((maj, min)) = parse_minor_version(&lower, "openssl") {
+                    if maj < 3 || (maj == 3 && min < 5) {
+                        findings.push(AuditFinding {
+                            rule_id: "LPQC-RUNTIME-OPENSSL".to_string(),
+                            severity: RiskTier::HighClassical,
+                            category: AssetCategory::RuntimeDependency,
+                            title: format!("OpenSSL {}.{} Below 3.5 Native PQC Baseline", maj, min),
+                            target: trimmed.to_string(),
+                            algorithm: format!("OpenSSL {}.{}", maj, min),
+                            key_bits: None,
+                            oid: None,
+                            location: source_name.to_string(),
+                            line: Some(line_no),
+                            detail: "OpenSSL versions prior to 3.5 do not natively ship FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA) without external providers.".to_string(),
+                            remediation: "Upgrade dependency / base image to OpenSSL 3.5+.".to_string(),
+                            remediation_commands: vec!["openssl version".to_string()],
+                            chrome_2027_affected: false,
+                            ecc_256_affected: false,
+                        });
+                    }
+                }
+            }
+            continue;
+        }
 
         // 1. Nginx / Envoy / HAProxy / Caddy TLS protocols
         if (lower.contains("ssl_protocols") || lower.contains("protocols"))
@@ -408,6 +489,65 @@ pub fn audit_config_text(
     Ok(AuditBundle::from_findings(findings, scripts, warnings, now_unix))
 }
 
+fn line_refs_bn254(lower: &str) -> bool {
+    if lower.contains("bn254")
+        || lower.contains("alt_bn128")
+        || lower.contains("bn128")
+        || lower.contains("ecpairing")
+        || lower.contains("staticcall(gas(), 0x08")
+        || lower.contains("staticcall(gas(), 8,")
+    {
+        return true;
+    }
+    if lower.contains("bn256")
+        && (lower.contains("crypto")
+            || lower.contains("gnark")
+            || lower.contains("cloudflare")
+            || lower.contains("pairing")
+            || lower.contains("curve")
+            || lower.contains("halo2")
+            || lower.contains("ark")
+            || lower.contains("snark")
+            || lower.contains("groth16")
+            || lower.contains("plonk"))
+    {
+        return true;
+    }
+    false
+}
+
+fn line_refs_bls12_381(lower: &str) -> bool {
+    if lower.contains("bls12-381")
+        || lower.contains("bls12_381")
+        || lower.contains("bls12381")
+        || lower.contains("supranational/blst")
+        || lower.contains("chainsafe/blst")
+        || lower.contains("blst-ts")
+        || lower.contains("py_ecc.bls")
+    {
+        return true;
+    }
+    if lower.contains("blst")
+        && (lower.contains("\"blst\"")
+            || lower.contains("'blst'")
+            || lower.contains("blst =")
+            || lower.contains("blst=")
+            || lower.contains("blst::")
+            || lower.contains("blst/"))
+    {
+        return true;
+    }
+    false
+}
+
+fn truncate_target(s: &str, max_chars: usize) -> String {
+    let mut out: String = s.chars().take(max_chars).collect();
+    if s.chars().count() > max_chars {
+        out.push_str("...");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,5 +606,23 @@ server {
         let clean_r1 = "preferred_chain = GTS Root R1\n";
         let b3 = audit_config_text(clean_r1, "renewal.conf", 1_796_428_800).unwrap();
         assert!(!b3.findings.iter().any(|f| f.rule_id == "LPQC-CFG-GTS-R4-PIN"));
+    }
+
+    #[test]
+    fn detects_bn254_and_bls12_381_pairing_dependencies_cleanly() {
+        let cargo = "\
+[dependencies]
+ark-bn254 = \"0.5\"
+ark-bls12-381 = \"0.5\"
+blst = \"0.3\"
+";
+        let b = audit_config_text(cargo, "Cargo.toml", 1_796_428_800).unwrap();
+        assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-PAIRING-BN254" && f.severity == RiskTier::Critical256Ecc));
+        assert!(b.findings.iter().any(|f| f.rule_id == "LPQC-PAIRING-BLS12-381" && f.severity == RiskTier::HighClassical));
+        assert_eq!(b.findings.len(), 3);
+
+        let pkg = "{\"dependencies\": {\"@noble/curves\": \"1.6.0\", \"ffjavascript\": \"0.3.0\", \"bn128-verifier\": \"1.0.0\"}}";
+        let b2 = audit_config_text(pkg, "package.json", 1_796_428_800).unwrap();
+        assert!(b2.findings.iter().any(|f| f.rule_id == "LPQC-PAIRING-BN254"));
     }
 }

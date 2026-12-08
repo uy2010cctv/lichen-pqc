@@ -25,9 +25,9 @@ const STRINGS = {
     s2_c3_t: "Explicit Memory & Scope Boundaries",
     s2_c3_p:
       "LichenPQC blocks PEM/OpenSSH/PGP private keys and wipes Rust buffers with zeroize. However, no browser extension can physically wipe OS clipboard history or V8 heap strings — use the native air-gapped CLI for sensitive production hosts.",
-    s3_h2: "Policy engine anchored to December 2–5, 2026 advisories",
+    s3_h2: "Policy engine anchored to December 2–8, 2026 advisories",
     s3_sub:
-      "Generic scanners still mark all RSA and ECC identically red. LichenPQC implements the exact 256-bit curve priority inversion and CNSA 1.0 transition buffer published in December 2026.",
+      "Generic scanners still mark all RSA and ECC identically red. LichenPQC v1.2.1 implements the exact December 2026 priority rules — Chrome 2027 P-256 CA chains, OpenSSH NISTP384/mldsa87-p384, CNSA 1.0 transition buffers, and classically weakened pairing-curve dependency checks — so your team produces a CycloneDX 1.7 CBOM in minutes whenever a new advisory drops.",
     s4_h2: "One Rust core across four local surfaces",
     s4_sub:
       "Run the same deterministic Rust ruleset from an air-gapped CLI binary (785 KB), a zero-network browser extension, a static offline web app, or a Tauri v2 desktop app.",
@@ -59,9 +59,9 @@ const STRINGS = {
     s2_c2_p: "无需给扩展开联网权限：在本机终端跑标准 openssl s_client -showcerts，把输出贴入或管道传给 LichenPQC 即可完成整条证书链检查。",
     s2_c3_t: "坦诚说明内存与边界限制",
     s2_c3_p: "KeyGuard 会拦截误贴的 PEM/OpenSSH/PGP 私钥并用 zeroize 擦除 Rust 内存，但浏览器扩展无法物理清除操作系统剪贴板历史和 V8 堆字符串；高敏生产环境请直接使用断网 CLI 二进制。",
-    s3_h2: "规则库直接锚定 2026 年 12 月 2–5 日实盘通告",
+    s3_h2: "规则库直接锚定 2026 年 12 月 2–8 日实盘通告",
     s3_sub:
-      "传统扫描器仍把所有 RSA 与 ECC 一刀切标红。LichenPQC 按 2026 年 12 月实盘规则区分 256 位椭圆曲线优先轮换与 CNSA 1.0 过渡缓冲（P-384 / RSA-3072+）。",
+      "传统扫描器仍把所有 RSA 与 ECC 一刀切标红。LichenPQC v1.2.1 精准落地 12 月新规——Chrome 2027 P-256 CA 停信、OpenSSH P-384/mldsa87-p384、CNSA 1.0 过渡缓冲及弱配对曲线（BN254/BLS12-381）依赖排查，帮团队 10 分钟交出 CycloneDX 1.7 CBOM 台账。",
     s4_h2: "一套 Rust 核心，四端协同交付",
     s4_sub: "785 KB 单文件 CLI、零联网浏览器扩展、离线 Wasm 网页与 Tauri v2 原生桌面端共享同一份密码学判定引擎。",
     s5_h2: "一次性离线买断，拒绝订阅焦虑",

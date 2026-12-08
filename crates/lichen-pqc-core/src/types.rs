@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 
 pub const TOOL_NAME: &str = "LichenPQC";
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const POLICY_BASELINE_DATE: &str = "2026-12-06";
+pub const POLICY_BASELINE_DATE: &str = "2026-12-08";
 
 /// Unix timestamp for 2027-03-15T00:00:00Z (Google Chrome ECDSA P-256 CA distrust cutoff).
 pub const CHROME_2027_CUTOFF_UNIX: i64 = 1_805_068_800;
 pub const CHROME_2027_CUTOFF_DATE: &str = "2027-03-15";
 
-pub const FACTUAL_BOUNDARY_NOTE: &str = "Policy baseline 2026-12-06: Google Chrome distrusts ECDSA P-256 CA chains (intermediate/root CA keys, not leaf keys) starting 2027-03-15; Google Trust Services halted ECDSA P-256 intermediate issuance (WE1/WE2 under GTS Root R4) and shifted defaults to RSA under GTS Root R1; OpenSSH switched default ssh-keygen keys to ECDSA NISTP384 and added mldsa87-p384; Let's Encrypt recommends P-384 or RSA-3072 ahead of Feb 2027 ML-DSA MTCs; Anthropic and OpenAI's Dec 5 joint statement accelerated internal PQC migration to H1 2027 while confirming NIST ML-KEM/ML-DSA remain secure and no immediate public break exists.";
+pub const FACTUAL_BOUNDARY_NOTE: &str = "Policy baseline 2026-12-08: Google Chrome distrusts ECDSA P-256 CA chains (intermediate/root CA keys, not leaf keys) starting 2027-03-15; Google Trust Services halted ECDSA P-256 intermediate issuance (WE1/WE2 under GTS Root R4) and shifted defaults to RSA under GTS Root R1; OpenSSH switched default ssh-keygen keys to ECDSA NISTP384 and added mldsa87-p384; Let's Encrypt recommends P-384 or RSA-3072 ahead of Feb 2027 ML-DSA MTCs; 2026-12-06 security advisories flagged BN254 (~78-bit pairing curve) as classically unsafe and revised BLS12-381 downward (~117-120 bits), reinforcing rapid CBOM crypto-agility while NIST ML-KEM/ML-DSA remain secure.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

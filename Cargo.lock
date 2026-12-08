@@ -380,7 +380,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "lichen-pqc-cbom"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "hex",
  "lichen-pqc-core",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "lichen-pqc-cli"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "clap",
  "hex",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "lichen-pqc-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "lichen-pqc-wasm"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "lichen-pqc-cbom",
  "lichen-pqc-core",

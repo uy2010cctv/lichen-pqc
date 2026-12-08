@@ -105,7 +105,7 @@
       <div class="card">
         <h2>Server, ACME &amp; Runtime Config Audit</h2>
         <p class="muted">
-          Inspect <code>nginx.conf</code>, <code>Caddyfile</code>, Certbot <code>renewal.conf</code>, <code>acme.sh</code>, Kubernetes <code>cert-manager.yaml</code>, <code>go.mod</code> (Go &lt; 1.24), or <code>Dockerfile</code> (OpenSSL &lt; 3.5).
+          Inspect <code>nginx.conf</code>, <code>Caddyfile</code>, Certbot <code>renewal.conf</code>, <code>acme.sh</code>, Kubernetes <code>cert-manager.yaml</code>, <code>go.mod</code> (Go &lt; 1.24), <code>Dockerfile</code> (OpenSSL &lt; 3.5), and dependency manifests (<code>Cargo.toml</code>, <code>package.json</code>, <code>requirements.txt</code>) for weak pairing curves (<code>BN254</code> / <code>BLS12-381</code>).
         </p>
         <input id="cfg-filename" type="text" value="nginx.conf" aria-label="Config filename" style="margin-bottom:8px;">
         <textarea id="cfg-input" rows="6" placeholder="ssl_protocols TLSv1.2 TLSv1.3;&#10;ssl_ecdh_curve prime256v1;&#10;elliptic_curve = secp256r1"></textarea>

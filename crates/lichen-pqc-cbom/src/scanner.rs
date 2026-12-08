@@ -41,7 +41,17 @@ fn is_ssh_or_pgp_file(name: &str) -> bool {
 
 fn is_config_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml" | "cargo.lock"
+    ) {
+        return false;
+    }
     lower == "go.mod"
+        || lower == "cargo.toml"
+        || lower == "package.json"
+        || lower == "requirements.txt"
+        || lower == "pyproject.toml"
         || lower == "dockerfile"
         || lower.starts_with("dockerfile.")
         || lower == "caddyfile"
@@ -51,6 +61,9 @@ fn is_config_file(name: &str) -> bool {
         || lower.ends_with(".yaml")
         || lower.ends_with(".yml")
         || lower.ends_with(".cnf")
+        || lower.ends_with(".toml")
+        || lower.ends_with(".sol")
+        || lower.ends_with(".circom")
 }
 
 /// Recursively scans a local directory offline for certificates, SSH/PGP public keys, and TLS/ACME/runtime configs.

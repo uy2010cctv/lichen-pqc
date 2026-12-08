@@ -97,9 +97,9 @@
   <!-- 3. DEC 2-5 2026 POLICY MATRIX -->
   <section id="policy" class="band">
     <div class="container">
-      <h2 data-i18n="s3_h2">Policy engine anchored to December 2–5, 2026 advisories</h2>
+      <h2 data-i18n="s3_h2">Policy engine anchored to December 2–8, 2026 advisories</h2>
       <p class="section-sub" data-i18n="s3_sub">
-        Generic scanners still mark all RSA and ECC identically red. LichenPQC implements the exact 256-bit curve priority inversion and CNSA 1.0 transition buffer published in December 2026.
+        Generic scanners still mark all RSA and ECC identically red. LichenPQC v1.2.1 implements the exact December 2026 priority rules — Chrome 2027 P-256 CA chains, OpenSSH NISTP384/mldsa87-p384, CNSA 1.0 transition buffers, and classically weakened pairing-curve dependency checks — so your team produces a CycloneDX 1.7 CBOM in minutes whenever a new advisory drops.
       </p>
       <div class="grid-2">
         <div class="card">
@@ -124,7 +124,7 @@
         </div>
       </div>
       <div class="evidence-box">
-        <strong>Factual boundary (verified 2026-12-06):</strong> In their December 5, 2026 joint statement, Anthropic and OpenAI confirmed independent mathematical findings in classical cryptography during frontier model testing and accelerated their internal PQC migration to H1 2027, while emphasizing no immediate public threat exists and NIST ML-KEM/ML-DSA standards remain unaffected. Mozilla cited classical cryptanalysis advances and OpenAI researchers denied the Dec 4 <code>P = BQP</code> rumor. LichenPQC is engineered for calm, methodical 100-day infrastructure migration rather than panic. See our <a href="./benchmark/">74-domain live benchmark</a>.
+        <strong>Factual boundary (verified 2026-12-08):</strong> In their December 5, 2026 joint statement, Anthropic and OpenAI confirmed mathematical findings in classical cryptography during frontier model testing and accelerated internal PQC migration to H1 2027 while emphasizing NIST ML-KEM/ML-DSA remain secure. On December 6, public cryptographic advisories also flagged the ~78-bit <code>BN254</code> pairing curve as classically unsafe and revised <code>BLS12-381</code> (~117–120 bits) downward. LichenPQC v1.2.1 is engineered for calm, methodical crypto-agility and 10-minute CBOM inventory rather than panic. See our <a href="./benchmark/">74-domain live benchmark</a>.
       </div>
     </div>
   </section>
@@ -147,7 +147,7 @@
         </div>
         <div class="card">
           <h3>3. CycloneDX 1.7 + SARIF 2.1.0 + CI</h3>
-          <p>Scans Nginx, Caddy, Certbot, acme.sh, K8s cert-manager, <code>go.mod</code>, and <code>Dockerfile</code>. Fails CI with exit code <code>2</code> on Chrome 2027 blockers or <code>3</code> on 256-bit ECC findings.</p>
+          <p>Scans Nginx, Caddy, Certbot, acme.sh, K8s cert-manager, <code>go.mod</code>, <code>Dockerfile</code>, and dependency manifests (<code>Cargo.toml</code>, <code>package.json</code>, <code>requirements.txt</code> for <code>BN254</code> / <code>BLS12-381</code>). Fails CI with exit code <code>2</code> on Chrome 2027 blockers or <code>3</code> on 256-bit ECC / weak-curve findings.</p>
         </div>
       </div>
     </div>
